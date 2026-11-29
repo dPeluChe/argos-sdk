@@ -333,7 +333,7 @@ Instagram link, paid or not; and Mailchimp already sends real `utm_*`.
 ### The entry context
 
 `referrer`, `screen_width`, `screen_height`, `viewport_width`,
-`viewport_height`, `language`, `timezone` and `webdriver` go out **once per visit**, on the
+`viewport_height`, `language`, `timezone` and `argos_webdriver` go out **once per visit**, on the
 first pageview. `Identity.claimEntry()` holds the flag in the visit store keyed by
 the session id, so it renews with the session and an MPA does not resend the
 same seven fields on every page load.
@@ -350,7 +350,7 @@ proxy that normalizes the header away.
 misses (a private range, a new block), and the only location a visit behind a
 VPN still reports honestly. It costs about 60 bytes gzip in the bundle.
 
-`webdriver: true` joins them when `navigator.webdriver === true`, and is absent
+`argos_webdriver: true` joins them when `navigator.webdriver === true`, and is absent
 otherwise (never `false`). Ingest classifies sessions from request headers
 only, which a headless browser sends like any other; this is the one signal the
 browser itself volunteers. It stays a hint: the SDK reports it and never drops

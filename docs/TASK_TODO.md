@@ -30,7 +30,7 @@ Audit of 2026-10-22, read from code (no bundle or payload measured). Order is pr
 Route settle, the sessionStorage fallback and the `webdriver` hint are done
 (see [TASK_COMPLETED/2611.md](./TASK_COMPLETED/2611.md)). Left open:
 
-- [ ] **Classify `props.webdriver` in ingest.** The SDK sends `webdriver: true`
+- [ ] **Classify `props.argos_webdriver` in ingest.** The SDK sends `argos_webdriver: true`
       in the entry pageview's `props` when `navigator.webdriver === true`; ingest
       does not read it yet, so automated visits still count as human.
       (added: 2026-11-28)

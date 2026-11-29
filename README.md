@@ -521,11 +521,12 @@ And once per visit, on the first pageview, what no request header carries:
 | `viewport_width`, `viewport_height` | `innerWidth` / `innerHeight`                                  |
 | `language`                          | `navigator.language`                                          |
 | `timezone`                          | `Intl` resolved time zone (IANA)                              |
-| `webdriver`                         | `true` when `navigator.webdriver` is `true`; absent otherwise |
+| `argos_webdriver`                   | `true` when `navigator.webdriver` is `true`; absent otherwise |
 
-`webdriver` is a hint that the browser is driven by automation (Selenium,
-Playwright, Puppeteer). It is never sent as `false`, and the SDK does not
-filter on it: classifying the visit is up to the server.
+`argos_webdriver` is a hint that the browser is driven by automation (Selenium,
+Playwright, Puppeteer). The prefix keeps it clear of your own props. It is never
+sent as `false`, and the SDK does not filter on it: classifying the visit is up
+to the server.
 
 Browser, OS and device type are not sent: ingest reads them from the
 User-Agent. Country, region and city are not sent either: ingest looks them up
