@@ -75,11 +75,12 @@ describe('browserProps', () => {
 
   it('flags an automated browser and says nothing otherwise', () => {
     vi.stubGlobal('navigator', { language: 'en-US', webdriver: true });
-    expect(browserProps().webdriver).toBe(true);
+    expect(browserProps().argos_webdriver).toBe(true);
+    expect(browserProps()).not.toHaveProperty('webdriver');
     vi.stubGlobal('navigator', { language: 'en-US', webdriver: false });
-    expect(browserProps()).not.toHaveProperty('webdriver');
+    expect(browserProps()).not.toHaveProperty('argos_webdriver');
     vi.stubGlobal('navigator', { language: 'en-US' });
-    expect(browserProps()).not.toHaveProperty('webdriver');
+    expect(browserProps()).not.toHaveProperty('argos_webdriver');
     vi.unstubAllGlobals();
   });
 
@@ -195,8 +196,8 @@ describe('attribution on the wire', () => {
     client.close();
 
     const [entry, second] = sentEvents();
-    expect(entry.props?.webdriver).toBe(true);
-    expect(second.props).not.toHaveProperty('webdriver');
+    expect(entry.props?.argos_webdriver).toBe(true);
+    expect(second.props).not.toHaveProperty('argos_webdriver');
   });
 
   it('sends the entry referrer once, never on the SPA navigations after it', async () => {
