@@ -77,11 +77,10 @@ export class ArgosServer {
     const batch = this.pending;
     if (batch.length === 0) return true;
     this.pending = [];
-    const body = JSON.stringify({ sent_at: new Date().toISOString(), events: batch });
     const delivered = await deliver(
       eventsUrl(this.endpoint),
       this.endpoint.publicKey,
-      body,
+      () => JSON.stringify({ sent_at: new Date().toISOString(), events: batch }),
       this.log,
     );
     this.log?.(`flush ${String(batch.length)}: ${delivered ? 'delivered' : 'failed'}`);

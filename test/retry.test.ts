@@ -147,4 +147,20 @@ describe('deliver', () => {
     await vi.advanceTimersByTimeAsync(2_000);
     await expect(sent).resolves.toBe(true);
   });
+  it('builds the body again on each attempt, so a retry carries a fresh sent_at', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(ok(429, { 'Retry-After': '60' }))
+      .mockResolvedValueOnce(ok(202));
+    vi.stubGlobal('fetch', fetchMock);
+    const sent = deliver(URL_, 'key', () => JSON.stringify({ sent_at: new Date().toISOString() }));
+    await vi.advanceTimersByTimeAsync(61_000);
+    await expect(sent).resolves.toBe(true);
+    const stamps = fetchMock.mock.calls.map(
+      (call) =>
+        (JSON.parse((call[1] as RequestInit).body as string) as { sent_at: string }).sent_at,
+    );
+    expect(Date.parse(stamps[1]) - Date.parse(stamps[0])).toBeGreaterThanOrEqual(60_000);
+  });
 });
