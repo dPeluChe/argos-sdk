@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   account,
+  argosBeforeSend,
   flush,
   getClient,
   grantConsent,
   identify,
   init,
+  instrumentFetch,
   revokeConsent,
   track,
 } from '../src/index.js';
@@ -160,5 +162,158 @@ describe('the tenant an event happened in', () => {
     // Clearing this would count the same browser as a new visitor every time
     // somebody logs out.
     expect(localStorage.getItem('argos.anon_id')).toBe(device);
+  });
+});
+
+describe('browser privacy signals under the gate', () => {
+  const nav = (key: string, value: unknown): void => {
+    Object.defineProperty(navigator, key, { value, configurable: true });
+  };
+  const bodies = (): string[] => {
+    const out: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, options: { body?: string }) => {
+        if (options.body) out.push(options.body);
+        return Promise.resolve(new Response(null, { status: 202 }));
+      }),
+    );
+    return out;
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.unstubAllGlobals();
+    for (const key of ['globalPrivacyControl', 'doNotTrack']) {
+      Reflect.deleteProperty(navigator, key);
+    }
+    Reflect.deleteProperty(window, 'doNotTrack');
+  });
+
+  const signals: [string, () => void][] = [
+    [
+      'navigator.globalPrivacyControl',
+      () => {
+        nav('globalPrivacyControl', true);
+      },
+    ],
+    [
+      'navigator.doNotTrack "1"',
+      () => {
+        nav('doNotTrack', '1');
+      },
+    ],
+    [
+      'navigator.doNotTrack "yes"',
+      () => {
+        nav('doNotTrack', 'yes');
+      },
+    ],
+    [
+      'window.doNotTrack "1"',
+      () => Object.defineProperty(window, 'doNotTrack', { value: '1', configurable: true }),
+    ],
+  ];
+
+  it.each(signals)('%s sends nothing and stores no id', async (_name, set) => {
+    set();
+    const calls = bodies();
+    const client = init({ dsn: DSN, requireConsent: true });
+
+    track('checkout_started');
+    identify('user_1');
+    account('acct_1');
+    await flush();
+
+    expect(client?.consentState()).toBe('denied');
+    expect(calls).toEqual([]);
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it('is overridden by the app granting consent', async () => {
+    nav('globalPrivacyControl', true);
+    const calls = bodies();
+    init({ dsn: DSN, requireConsent: true });
+
+    grantConsent();
+    track('after_the_banner');
+    await flush();
+
+    expect(getClient()?.consentState()).toBe('granted');
+    expect(calls.join()).toContain('after_the_banner');
+    expect(localStorage.getItem('argos.anon_id')).not.toBeNull();
+  });
+
+  it('lets an explicit grant outlive a reload while the signal stays on', async () => {
+    nav('doNotTrack', '1');
+    init({ dsn: DSN, requireConsent: true });
+    grantConsent();
+
+    const calls = bodies();
+    init({ dsn: DSN, requireConsent: true });
+    track('next_page');
+    await flush();
+
+    expect(calls.join()).toContain('next_page');
+  });
+
+  it('is ignored when the app did not ask for consent', async () => {
+    nav('globalPrivacyControl', true);
+    nav('doNotTrack', '1');
+    const calls = bodies();
+    const client = init({ dsn: DSN });
+
+    track('checkout_started');
+    await flush();
+
+    expect(client?.consentState()).toBe('unknown');
+    expect(calls.join()).toContain('checkout_started');
+    expect(localStorage.getItem('argos.anon_id')).not.toBeNull();
+  });
+
+  it('ignores a signal that is off', async () => {
+    nav('globalPrivacyControl', false);
+    nav('doNotTrack', '0');
+    const calls = bodies();
+    init({ dsn: DSN, requireConsent: true });
+    grantConsent();
+
+    track('checkout_started');
+    await flush();
+
+    expect(calls.join()).toContain('checkout_started');
+  });
+
+  it('adds no correlation to a Sentry error and no headers to a fetch', async () => {
+    nav('globalPrivacyControl', true);
+    init({ dsn: DSN, requireConsent: true });
+
+    const event = argosBeforeSend({});
+    const original = vi.fn(() => Promise.resolve(new Response(null)));
+    vi.stubGlobal('fetch', original);
+    const undo = instrumentFetch();
+    await fetch('/api/x');
+    undo();
+
+    expect(event.tags).toBeUndefined();
+    // Untouched: the request was not rebuilt to carry headers.
+    expect((original.mock.calls[0] as unknown[])[0]).toBe('/api/x');
+    expect(localStorage.getItem('argos.anon_id')).toBeNull();
+  });
+
+  it('names the signal in the debug log', () => {
+    nav('globalPrivacyControl', true);
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    init({ dsn: DSN, requireConsent: true, debug: true });
+
+    track('checkout_started');
+    grantConsent();
+
+    const lines = info.mock.calls.map((call) => String(call[0]));
+    expect(lines.some((l) => l.includes('consent denied by gpc, session none'))).toBe(true);
+    expect(lines).toContain('[argos] drop checkout_started: consent denied by gpc');
+    expect(lines).toContain('[argos] consent granted, overrides gpc');
   });
 });

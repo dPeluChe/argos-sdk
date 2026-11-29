@@ -30,10 +30,11 @@ import { dirname, resolve } from 'node:path';
 // Idle timers + append-only outbox: +1.7 KB raw / +0.5 KB gzip (mostly the WHY comments, which tsup keeps).
 // Opt-in request timeout and abort in the shared transport (for agents flush): +0.3 KB raw / +0.1 KB gzip.
 // Route settle timer, sessionStorage fallback and automation hint: +0.6 KB raw / +80 B gzip.
+// GPC/DNT under the consent gate, plus the gate on Sentry correlation and trace headers: +1.1 KB raw / +0.3 KB gzip.
 // Limits are the measured size plus about 2%.
 const BUDGETS = [
-  { entry: 'dist/index.js', maxRawBytes: 50_000, maxGzipBytes: 15_450 },
-  { entry: 'dist/index.cjs', maxRawBytes: 50_250, maxGzipBytes: 14_900 },
+  { entry: 'dist/index.js', maxRawBytes: 51_700, maxGzipBytes: 16_050 },
+  { entry: 'dist/index.cjs', maxRawBytes: 51_950, maxGzipBytes: 15_450 },
 ];
 
 const IMPORT = /from\s*['"](\.[^'"]+)['"]/g;

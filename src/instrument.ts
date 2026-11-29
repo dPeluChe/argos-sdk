@@ -36,7 +36,9 @@ export function instrumentFetch(
   if (typeof original !== 'function') return () => undefined;
 
   globalThis.fetch = function argosFetch(input: RequestInfo | URL, init?: RequestInit) {
-    if (!isAllowedOrigin(targetUrl(input), options.origins)) return original(input, init);
+    // Building the headers stores an anon_id, so no consent means no headers.
+    if (!isAllowedOrigin(targetUrl(input), options.origins) || !client.collecting())
+      return original(input, init);
     const request = new Request(input, init);
     const headers = client.traceHeaders();
     if (!request.headers.has('traceparent'))

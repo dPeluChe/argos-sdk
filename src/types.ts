@@ -91,6 +91,9 @@ export interface InitOptions {
    * Off by default, so upgrading does not silently stop an install's data
    * arriving. A refusal is sticky either way: once `revokeConsent()` has been
    * called, this being off does not resume collection.
+   *
+   * On, a Global Privacy Control or Do Not Track signal counts as a refusal
+   * until the app calls `grantConsent()`, which is the visitor's own choice.
    */
   requireConsent?: boolean;
   /** Log what the SDK does to the console with an `[argos]` prefix. Off by default. */
