@@ -63,6 +63,7 @@ export class ArgosClient {
     this.transport.start();
     // Vitals report into the same batch the unload flush is about to send.
     this.detach = onPageHidden(() => {
+      this.pageviews?.flush();
       this.engagement?.flush();
       this.vitals?.finalize();
       this.transport.flushOnUnload();
@@ -124,6 +125,8 @@ export class ArgosClient {
   }
 
   track(name: string, props?: Props, sessionId?: string): void {
+    // A route still settling is reported first, so the event keeps its order and page.
+    this.pageviews?.flush();
     this.queue(name, props, sessionId);
   }
 
@@ -140,6 +143,7 @@ export class ArgosClient {
 
   /** Deduplicated against the last page reported, auto or manual. */
   pageview(path?: string): void {
+    this.pageviews?.flush();
     const loc = globalThis.location as Location | undefined;
     const props: Props = { path: path ?? loc?.pathname ?? '/' };
     if (!claimPage(props.path as string)) return;
@@ -175,7 +179,7 @@ export class ArgosClient {
   private reportEngagement(report: EngagementReport): void {
     if (!this.page) return;
     if (this.identity.peekSessionId() === this.page.sessionId) this.identity.sessionId();
-    this.track(
+    this.queue(
       'page_engagement',
       { pageview_id: this.page.id, path: this.page.path, ...report },
       this.page.sessionId,
@@ -267,6 +271,7 @@ export class ArgosClient {
   }
 
   flush(): Promise<void> {
+    this.pageviews?.flush();
     return this.transport.flush();
   }
 
@@ -303,6 +308,7 @@ export class ArgosClient {
   }
 
   close(): void {
+    this.pageviews?.flush();
     this.engagement?.flush();
     this.engagement?.stop();
     this.detach();

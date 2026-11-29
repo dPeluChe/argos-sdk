@@ -61,6 +61,7 @@ describe('campaignProps', () => {
 
 describe('browserProps', () => {
   it('reports the screen, the viewport, the language and the time zone', () => {
+    vi.stubGlobal('navigator', { language: globalThis.navigator.language, webdriver: false });
     expect(browserProps()).toEqual({
       screen_width: globalThis.screen.width,
       screen_height: globalThis.screen.height,
@@ -69,6 +70,17 @@ describe('browserProps', () => {
       language: globalThis.navigator.language,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
+    vi.unstubAllGlobals();
+  });
+
+  it('flags an automated browser and says nothing otherwise', () => {
+    vi.stubGlobal('navigator', { language: 'en-US', webdriver: true });
+    expect(browserProps().webdriver).toBe(true);
+    vi.stubGlobal('navigator', { language: 'en-US', webdriver: false });
+    expect(browserProps()).not.toHaveProperty('webdriver');
+    vi.stubGlobal('navigator', { language: 'en-US' });
+    expect(browserProps()).not.toHaveProperty('webdriver');
+    vi.unstubAllGlobals();
   });
 
   it('drops what the browser does not expose instead of guessing', () => {
@@ -173,6 +185,18 @@ describe('attribution on the wire', () => {
     next.close();
     expect(sentEvents().at(-1)?.props?.screen_width).toBeUndefined();
     expect(sentEvents().at(-1)?.props?.timezone).toBeUndefined();
+  });
+
+  it('sends the automation hint once per visit, with the entry', async () => {
+    vi.stubGlobal('navigator', { language: 'en-US', webdriver: true });
+    const client = new ArgosClient({ dsn: DSN, autoPageviews: true });
+    globalThis.history.pushState({}, '', '/pricing');
+    await client.flush();
+    client.close();
+
+    const [entry, second] = sentEvents();
+    expect(entry.props?.webdriver).toBe(true);
+    expect(second.props).not.toHaveProperty('webdriver');
   });
 
   it('sends the entry referrer once, never on the SPA navigations after it', async () => {

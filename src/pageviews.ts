@@ -102,6 +102,8 @@ export function forgetPages(): void {
   lastKey = undefined;
 }
 
+const SETTLE_MS = 300;
+
 function sameSite(referrer: string): boolean {
   try {
     return new URL(referrer).host === (globalThis.location as Location | undefined)?.host;
@@ -113,6 +115,7 @@ function sameSite(referrer: string): boolean {
 /** Emits a pageview on load and on every SPA navigation that lands on a different page. */
 export class PageviewTracker {
   private restore: (() => void) | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private readonly emit: (props: Props) => void,
@@ -123,7 +126,7 @@ export class PageviewTracker {
     if (this.restore) return;
     const undo = [
       patchHistory(() => {
-        this.capture();
+        this.settle();
       }),
       this.listen('pageshow', (event) => {
         // bfcache restore: no script re-runs, and its key is the last one sent.
@@ -133,7 +136,7 @@ export class PageviewTracker {
     if (this.options.hashMode === true) {
       undo.push(
         this.listen('hashchange', () => {
-          this.capture();
+          this.settle();
         }),
       );
     }
@@ -158,12 +161,37 @@ export class PageviewTracker {
   }
 
   stop(): void {
+    this.cancel();
     this.restore?.();
     this.restore = undefined;
   }
 
+  /** Reports the route that is pending now, if any: before a track() or when the page hides. */
+  flush(): void {
+    if (this.timer !== undefined) this.capture();
+  }
+
+  private settle(): void {
+    const wait = this.options.settleMs ?? SETTLE_MS;
+    if (wait <= 0) {
+      this.capture();
+      return;
+    }
+    this.cancel();
+    this.timer = setTimeout(() => {
+      this.capture();
+    }, wait);
+  }
+
+  private cancel(): void {
+    if (this.timer === undefined) return;
+    clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
   /** No-op when the page identity matches the last one reported — a router may navigate to itself. */
   capture(force = false): void {
+    this.cancel();
     const location = globalThis.location as Location | undefined;
     if (!location) return;
     const key = pageKey(location, this.options);

@@ -287,6 +287,52 @@ describe('automatic capture', () => {
     expect(events[0].session_id).toBe(events[1].session_id);
   });
 
+  describe('route settle', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('counts a redirect burst as one pageview for the final route', async () => {
+      const client = new ArgosClient({ dsn: DSN, autoPageviews: true });
+      globalThis.history.pushState({}, '', '/login');
+      globalThis.history.pushState({}, '', '/app');
+      vi.advanceTimersByTime(300);
+      await client.flush();
+      client.close();
+      expect(sentEvents().map((event) => event.props?.path)).toEqual(['/', '/app']);
+    });
+
+    it('puts the pending pageview ahead of an explicit event', async () => {
+      const client = new ArgosClient({ dsn: DSN, autoPageviews: true });
+      globalThis.history.pushState({}, '', '/checkout');
+      client.track('plan_selected');
+      await client.flush();
+      client.close();
+      const events = sentEvents();
+      expect(events.map((event) => event.name)).toEqual(['pageview', 'pageview', 'plan_selected']);
+      expect(events[1].props).toMatchObject({ path: '/checkout', previous_path: '/' });
+    });
+
+    it('reports the pending pageview when the page is hidden', () => {
+      const sendBeacon = vi.fn().mockReturnValue(true);
+      vi.stubGlobal('navigator', { sendBeacon });
+      const client = new ArgosClient({ dsn: DSN, autoPageviews: true });
+      globalThis.history.pushState({}, '', '/pricing');
+      globalThis.dispatchEvent(new Event('pagehide'));
+      const body = sendBeacon.mock.calls[0]?.[1] as string;
+      const events = (JSON.parse(body) as EventBatch).events.filter(
+        (event) => event.name === 'pageview',
+      );
+      expect(events.map((event) => event.props?.path)).toEqual(['/', '/pricing']);
+      client.close();
+      vi.unstubAllGlobals();
+    });
+  });
+
   it('takes pageview options through the same flag', async () => {
     const client = new ArgosClient({ dsn: DSN, autoPageviews: { hashMode: true } });
     globalThis.history.pushState({}, '', '/#/orders');

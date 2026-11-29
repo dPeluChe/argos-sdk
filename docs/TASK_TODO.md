@@ -25,6 +25,17 @@ Audit of 2026-10-22, read from code (no bundle or payload measured). Order is pr
 - [ ] **RB-1: point 2 or 3 of the lab's 18 applications at a real instance for 7 days** (not all 18). Human validation of the SDK integration; procedure in `../../docs/GUIDES/VALIDATION_RUNBOOKS.md`. (added: 2026-10-15)
   - Related: argos-sdk-demo (reference integration), argos-workers and argos-backend (the instance under test).
 
+## Trustworthy counts
+
+Route settle, the sessionStorage fallback and the `webdriver` hint are done
+(see [TASK_COMPLETED/2611.md](./TASK_COMPLETED/2611.md)). Left open:
+
+- [ ] **Classify `props.webdriver` in ingest.** The SDK sends `webdriver: true`
+      in the entry pageview's `props` when `navigator.webdriver === true`; ingest
+      does not read it yet, so automated visits still count as human.
+      (added: 2026-11-28)
+  - Related: argos-workers (traffic classification), argos-backend (filter).
+
 ## Setup per app kind
 
 Decided 2026-11-20: the app kinds `agent`, `mobile`, `extension` and the

@@ -41,6 +41,12 @@ export interface AutoPageviewOptions {
   ignoreParams?: string[];
   /** Make the hash part of the page identity, for hash-based routers. Off by default. */
   hashMode?: boolean;
+  /**
+   * Milliseconds a route must stay unchanged before its pageview is sent, so a
+   * redirect burst counts once. Defaults to 300; 0 sends every change at once.
+   * The first load, a bfcache restore and a prerender activation never wait.
+   */
+  settleMs?: number;
 }
 
 export interface InitOptions {
