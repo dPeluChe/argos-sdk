@@ -55,7 +55,9 @@ export function browserProps(): Props {
     props.viewport_width = Math.round(view.innerWidth);
     props.viewport_height = Math.round(view.innerHeight);
   }
-  const language = (globalThis.navigator as Navigator | undefined)?.language;
+  const nav = globalThis.navigator as Navigator | undefined;
+  if (nav?.webdriver === true) props.webdriver = true;
+  const language = nav?.language;
   if (language) props.language = language.slice(0, MAX_VALUE_LENGTH);
   // Guarded: a stripped-down Intl can throw, and the pageview matters more than the zone.
   try {

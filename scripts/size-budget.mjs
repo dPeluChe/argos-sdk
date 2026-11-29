@@ -29,10 +29,11 @@ import { dirname, resolve } from 'node:path';
 // Unload chunking: +0.7 KB raw / +220 B gzip to split the beacon under the 64 KB cap.
 // Idle timers + append-only outbox: +1.7 KB raw / +0.5 KB gzip (mostly the WHY comments, which tsup keeps).
 // Opt-in request timeout and abort in the shared transport (for agents flush): +0.3 KB raw / +0.1 KB gzip.
+// Route settle timer, sessionStorage fallback and automation hint: +0.6 KB raw / +80 B gzip.
 // Limits are the measured size plus about 2%.
 const BUDGETS = [
-  { entry: 'dist/index.js', maxRawBytes: 48_950, maxGzipBytes: 15_300 },
-  { entry: 'dist/index.cjs', maxRawBytes: 49_200, maxGzipBytes: 14_750 },
+  { entry: 'dist/index.js', maxRawBytes: 50_000, maxGzipBytes: 15_450 },
+  { entry: 'dist/index.cjs', maxRawBytes: 50_250, maxGzipBytes: 14_900 },
 ];
 
 const IMPORT = /from\s*['"](\.[^'"]+)['"]/g;

@@ -4,7 +4,7 @@ export interface KeyValueStore {
   get(key: string): string | null;
   set(key: string, value: string): void;
   remove(key: string): void;
-  /** False when only memory backs it: a value will not outlive this page. */
+  /** False unless localStorage backs it: sessionStorage or memory do not outlive the tab. */
   readonly persistent: boolean;
 }
 
@@ -24,9 +24,12 @@ function probe(kind: StorageKind): Storage | null {
 
 export function createStore(kind: StorageKind): KeyValueStore {
   const memory = new Map<string, string>();
-  const backing = probe(kind);
+  const durable = probe(kind);
+  // Ids kept in sessionStorage survive navigation inside the tab; memory would
+  // mint a new anon_id and session on every page load.
+  const backing = durable ?? (kind === 'localStorage' ? probe('sessionStorage') : null);
   return {
-    persistent: backing !== null,
+    persistent: durable !== null,
     get(key) {
       try {
         return backing?.getItem(key) ?? memory.get(key) ?? null;

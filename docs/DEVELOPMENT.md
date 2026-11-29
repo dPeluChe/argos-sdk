@@ -151,7 +151,12 @@ policy throws on access itself. Writes go to memory first and then to the
 backing store inside a `try`, so a quota error mid-session downgrades quietly
 instead of losing the id.
 
-The consequence when storage is unavailable: `anon_id` stops being stable
+When `localStorage` is unusable the store tries `sessionStorage` before memory,
+so `anon_id` and the visit survive navigation inside the tab; a new tab starts
+over. Its `persistent` flag stays false, so `visitor_id` is still left out: a
+per-tab id would count every tab as a new visitor.
+
+The consequence when no storage at all is available: `anon_id` stops being stable
 across visits and `session_id` stops surviving navigation. That is the correct
 degradation — the alternative is throwing inside someone's app.
 
@@ -229,8 +234,18 @@ Three lifecycle cases are handled explicitly: a back/forward cache restore
 A same-site `document.referrer` is dropped from the first view: it is a new tab
 of the same app, not a source.
 
-The pageview is emitted synchronously, so the count and the dedupe never
-wait, and its `title` is re-read one microtask later on the event still sitting
+History and `hashchange` navigations settle before they count: the tracker
+arms a 300 ms timer on each one (`settleMs`), restarts it on the next, and
+commits the key the location has when it fires. A redirect burst (`/login` to
+`/app` within a few ms) is one pageview for the final route, and a burst that
+ends where it began is none. The first load, a bfcache restore and a prerender
+activation commit at once. `flush()` commits a pending route immediately: the
+client calls it on pagehide and visibility hidden, before `track()`, `pageview()`,
+`flush()` and `close()`, so an explicit event is never filed under the page
+before the one the user is on. Open Analytics' tracker uses the same 300 ms.
+Dedupe still runs at commit time, against the last reported key.
+
+The committed pageview is emitted synchronously, and its `title` is re-read one microtask later on the event still sitting
 in the buffer: a router that sets the title right after `pushState` lands
 (PostHog waits the same microtask). One that sets it in an effect after render
 can still be late; deferring the emit further would trade the count for it.
@@ -306,7 +321,7 @@ Instagram link, paid or not; and Mailchimp already sends real `utm_*`.
 ### The entry context
 
 `referrer`, `screen_width`, `screen_height`, `viewport_width`,
-`viewport_height`, `language` and `timezone` go out **once per visit**, on the
+`viewport_height`, `language`, `timezone` and `webdriver` go out **once per visit**, on the
 first pageview. `Identity.claimEntry()` holds the flag in the visit store keyed by
 the session id, so it renews with the session and an MPA does not resend the
 same seven fields on every page load.
@@ -322,6 +337,12 @@ proxy that normalizes the header away.
 `try`: it is the location fallback when ingest has no IP database or the lookup
 misses (a private range, a new block), and the only location a visit behind a
 VPN still reports honestly. It costs about 60 bytes gzip in the bundle.
+
+`webdriver: true` joins them when `navigator.webdriver === true`, and is absent
+otherwise (never `false`). Ingest classifies sessions from request headers
+only, which a headless browser sends like any other; this is the one signal the
+browser itself volunteers. It stays a hint: the SDK reports it and never drops
+the visit.
 
 Unlike the campaign tags, these are gated: a screen does not change mid-visit,
 so a second copy is pure cost.

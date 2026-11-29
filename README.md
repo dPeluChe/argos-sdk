@@ -425,6 +425,13 @@ back/forward cache restore. A prerendered page counts once it is shown.
 Props: `path`, `title`, `previous_path`, `pageview_id`, plus the attribution
 below.
 
+Navigations settle first: a route must stay unchanged for 300 ms before its
+pageview goes out, so a redirect burst (`/login` then `/app` a few ms later)
+counts once, for the final route. The first load, a bfcache restore and a
+prerender activation are immediate. A pending route is reported at once when
+the page is hidden, on `flush()` and `close()`, and before any `track()` or
+`pageview()` call, so event order and page attribution stay right.
+
 A pageview is emitted only when the **page identity** changes. That identity is
 the pathname plus the query parameters that select content, sorted; `utm_*` and
 the usual click ids (`gclid`, `fbclid`, …) are dropped, and so is the hash.
@@ -435,6 +442,7 @@ page, not a second pageview.
 | -------------- | --------- | ------------------------------------------------------------------ |
 | `ignoreParams` | click ids | Replaces the built-in list; `utm_*` is always ignored on top of it |
 | `hashMode`     | `false`   | Make the hash part of the identity, for hash-based routers         |
+| `settleMs`     | `300`     | Quiet time before a navigation is reported; `0` reports each one   |
 
 `close()` restores the original `pushState` and `replaceState`. Calling `init()`
 again on the same page (React StrictMode, hot reload) does not count it twice,
@@ -484,13 +492,18 @@ person, uses no cookie and no fingerprinting, and is separate from `anon_id`.
 
 And once per visit, on the first pageview, what no request header carries:
 
-| Prop                                | Source                           |
-| ----------------------------------- | -------------------------------- |
-| `referrer`                          | `document.referrer` at the entry |
-| `screen_width`, `screen_height`     | `screen`                         |
-| `viewport_width`, `viewport_height` | `innerWidth` / `innerHeight`     |
-| `language`                          | `navigator.language`             |
-| `timezone`                          | `Intl` resolved time zone (IANA) |
+| Prop                                | Source                                                        |
+| ----------------------------------- | ------------------------------------------------------------- |
+| `referrer`                          | `document.referrer` at the entry                              |
+| `screen_width`, `screen_height`     | `screen`                                                      |
+| `viewport_width`, `viewport_height` | `innerWidth` / `innerHeight`                                  |
+| `language`                          | `navigator.language`                                          |
+| `timezone`                          | `Intl` resolved time zone (IANA)                              |
+| `webdriver`                         | `true` when `navigator.webdriver` is `true`; absent otherwise |
+
+`webdriver` is a hint that the browser is driven by automation (Selenium,
+Playwright, Puppeteer). It is never sent as `false`, and the SDK does not
+filter on it: classifying the visit is up to the server.
 
 Browser, OS and device type are not sent: ingest reads them from the
 User-Agent. Country, region and city are not sent either: ingest looks them up
@@ -1325,8 +1338,10 @@ of the project that sends that release; it adds how to store them for one app.
 - **`argos.entry_sent`** — internal `localStorage` key holding the session id
   whose first pageview has been sent, so screen, viewport, language and time zone ride on
   one pageview per session only. Not an API; do not read or write it.
-- **Storage blocked** (private mode, blocked cookies) degrades to in-memory
-  instead of throwing. Ids then last as long as the page does.
+- **Storage blocked** (private mode, blocked cookies): `localStorage` falls back
+  to `sessionStorage`, so ids survive navigation inside the tab (a new tab is a
+  new visitor and visit), and to memory when that is blocked too, where ids last
+  as long as the page. Neither fallback sends `visitor_id`.
 - **Flush triggers** — the timer, a full batch, `visibilitychange → hidden`,
   and `pagehide`. The unload path uses `navigator.sendBeacon`.
 - **`identify` is idempotent** — calling it again with the id already set

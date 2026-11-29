@@ -10,7 +10,7 @@ function newTracker(options?: ConstructorParameters<typeof PageviewTracker>[1]):
   emitted: Props[];
 } {
   const emitted: Props[] = [];
-  const tracker = new PageviewTracker((props) => emitted.push(props), options);
+  const tracker = new PageviewTracker((props) => emitted.push(props), { settleMs: 0, ...options });
   return { tracker, emitted };
 }
 
@@ -154,6 +154,93 @@ describe('PageviewTracker', () => {
     expect(emitted).toHaveLength(1);
     tracker.stop();
     vi.unstubAllGlobals();
+  });
+});
+
+describe('PageviewTracker route settle', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    originalReplaceState.call(globalThis.history, {}, '', '/');
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    globalThis.history.pushState = originalPushState;
+    globalThis.history.replaceState = originalReplaceState;
+  });
+
+  it('keeps the first load immediate', () => {
+    const { tracker, emitted } = newTracker({ settleMs: undefined });
+    tracker.start();
+    expect(emitted).toHaveLength(1);
+    tracker.stop();
+  });
+
+  it('reports a redirect burst once, for the final route', () => {
+    const { tracker, emitted } = newTracker({ settleMs: undefined });
+    tracker.start();
+    globalThis.history.pushState({}, '', '/login');
+    vi.advanceTimersByTime(5);
+    globalThis.history.replaceState({}, '', '/app');
+    expect(emitted).toHaveLength(1);
+    vi.advanceTimersByTime(299);
+    expect(emitted).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(emitted).toHaveLength(2);
+    expect(emitted[1]).toMatchObject({ path: '/app', previous_path: '/' });
+    tracker.stop();
+  });
+
+  it('reports two navigations a second apart as two pageviews', () => {
+    const { tracker, emitted } = newTracker({ settleMs: undefined });
+    tracker.start();
+    globalThis.history.pushState({}, '', '/a');
+    vi.advanceTimersByTime(1_000);
+    globalThis.history.pushState({}, '', '/b');
+    vi.advanceTimersByTime(1_000);
+    expect(emitted.map((props) => props.path)).toEqual(['/', '/a', '/b']);
+    tracker.stop();
+  });
+
+  it('reports nothing when the burst ends where it began', () => {
+    const { tracker, emitted } = newTracker({ settleMs: undefined });
+    tracker.start();
+    globalThis.history.pushState({}, '', '/modal');
+    globalThis.history.pushState({}, '', '/');
+    vi.advanceTimersByTime(300);
+    expect(emitted).toHaveLength(1);
+    tracker.stop();
+  });
+
+  it('flush() reports the pending route at once, and only once', () => {
+    const { tracker, emitted } = newTracker({ settleMs: undefined });
+    tracker.start();
+    globalThis.history.pushState({}, '', '/pricing');
+    tracker.flush();
+    tracker.flush();
+    vi.advanceTimersByTime(300);
+    expect(emitted.map((props) => props.path)).toEqual(['/', '/pricing']);
+    tracker.stop();
+  });
+
+  it('drops a pending route on stop', () => {
+    const { tracker, emitted } = newTracker({ settleMs: undefined });
+    tracker.start();
+    globalThis.history.pushState({}, '', '/pricing');
+    tracker.stop();
+    vi.advanceTimersByTime(300);
+    expect(emitted).toHaveLength(1);
+  });
+
+  it('honours settleMs', () => {
+    const { tracker, emitted } = newTracker({ settleMs: 1_000 });
+    tracker.start();
+    globalThis.history.pushState({}, '', '/slow');
+    vi.advanceTimersByTime(999);
+    expect(emitted).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(emitted).toHaveLength(2);
+    tracker.stop();
   });
 });
 
