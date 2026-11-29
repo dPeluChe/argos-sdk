@@ -58,7 +58,7 @@ export class ArgosClient {
     });
     // Reading the session creates one: never before consent.
     this.log?.(
-      `init ${this.endpoint.baseUrl} project ${this.endpoint.projectId}, consent ${this.consent.state()}, session ${this.consent.allowed() ? this.identity.sessionId() : 'none'}`,
+      `init ${this.endpoint.baseUrl} project ${this.endpoint.projectId}, consent ${this.consentLabel()}, session ${this.consent.allowed() ? this.identity.sessionId() : 'none'}`,
     );
     this.transport.start();
     // Vitals report into the same batch the unload flush is about to send.
@@ -244,18 +244,28 @@ export class ArgosClient {
 
   private gate(what: string): boolean {
     const allowed = this.consent.allowed();
-    if (!allowed) {
-      const state = this.consent.state();
-      this.log?.(`${what}: consent ${state === 'unknown' ? 'pending' : state}`);
-    }
+    if (!allowed) this.log?.(`${what}: consent ${this.consentLabel('pending')}`);
     return allowed;
+  }
+
+  private consentLabel(unknown = 'unknown'): string {
+    const cause = this.consent.cause();
+    if (cause) return `denied by ${cause}`;
+    const state = this.consent.state();
+    return state === 'unknown' ? unknown : state;
+  }
+
+  /** False while no identity may be created: errors and trace headers check it too. */
+  collecting(): boolean {
+    return this.consent.allowed();
   }
 
   /** The visitor said yes. Events from here on are collected; the ones before
    *  it are gone on purpose. */
   grantConsent(): void {
+    const signal = this.consent.signal();
     this.consent.grant();
-    this.log?.('consent granted');
+    this.log?.(signal ? `consent granted, overrides ${signal}` : 'consent granted');
     this.beat();
   }
 

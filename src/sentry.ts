@@ -32,6 +32,8 @@ export function correlate<E extends CorrelatableEvent & object>(
   event: E,
   client: ArgosClient,
 ): E & CorrelatableEvent {
+  // Reading the correlation creates and stores an anon_id, which consent forbids.
+  if (!client.collecting()) return event;
   const spine = client.correlation();
 
   event.tags = { ...spine, ...event.tags };

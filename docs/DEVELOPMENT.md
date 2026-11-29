@@ -17,7 +17,7 @@ src/
   ids.ts          UUIDv4, UUIDv7, trace-id, span-id
   session.ts      anon_id / session_id / user_id / account_id and the idle window
   storage.ts      localStorage / sessionStorage with an in-memory fallback
-  consent.ts      requireConsent gate and its sticky refusal
+  consent.ts      requireConsent gate, its sticky refusal and the GPC/DNT default
   trace.ts        traceparent and baggage encoding
   transport.ts    buffer, flush triggers, retry policy, sendBeacon
   outbox.ts       events that could not be delivered, resent by the next visit
@@ -106,6 +106,18 @@ grants write-only access to one project.
 safety and costs readability.
 
 ## Design notes
+
+### GPC and Do Not Track under the consent gate
+
+Decided 2026-11-28. The signals are honored only when the app opted into
+`requireConsent`; without it nothing changes, and there is no localhost rule.
+`Consent.state()` returns `denied` for an undecided visitor whose browser sends
+a signal, so every existing check (`allowed()`, `gate()`, the heartbeat) refuses
+before an id exists. A stored choice, `granted` or `denied`, wins over the
+signal. The signal is read on every call and never written, so the app that
+later calls `grantConsent()` is the only thing that opens the gate. Sentry
+correlation and fetch trace headers are gated by `ArgosClient.collecting()`
+because both create the `anon_id`.
 
 ### UUIDv7 monotonicity
 

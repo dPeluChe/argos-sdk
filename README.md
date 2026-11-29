@@ -89,6 +89,27 @@ because building one is what creates and persists the anonymous id.
 Events from before a yes are **dropped, not buffered**: holding them until
 consent arrives is still having collected them before it did.
 
+### Global Privacy Control and Do Not Track
+
+With `requireConsent: true`, a browser that sends Global Privacy Control
+(`navigator.globalPrivacyControl === true`) or Do Not Track
+(`navigator.doNotTrack` or `window.doNotTrack` equal to `'1'`, or `'yes'` on
+old Firefox) is treated as having refused, from `init` on: nothing is sent and
+no `anon_id` or session is stored. `consentState()` reports `denied`, so a
+banner can stay hidden. The signal is read live and never stored.
+
+The signal is only a default. `grantConsent()` overrides it, and so does a
+refusal the app already recorded, because both are the visitor's own choice
+in your banner. **Your app is responsible for that choice**: call
+`grantConsent()` only after the visitor has clicked yes, never to get around a
+signal. Without `requireConsent` the signals are ignored, so a local build
+keeps sending (tagged `development`, which analytics excludes by default).
+
+Errors follow the same gate. While consent is not granted, `argosBeforeSend`
+adds no `argos_*` tags and `instrumentFetch` adds no `traceparent` or
+`baggage`, because building either would create an `anon_id`. Sentry still
+sends the error; it just arrives without the visit.
+
 A refusal is the one sticky direction. After `revokeConsent()`, an install that
 does not require consent does not read that silence as a fresh yes.
 
@@ -402,6 +423,7 @@ enough to check an integration without opening the dashboard:
 [argos] init https://ingest.argos.dev project 42, consent unknown, session 0192f3a7-…
 [argos] queue product checkout_started
 [argos] drop signup_clicked: consent pending
+[argos] drop signup_clicked: consent denied by gpc
 [argos] flush 2 via fetch
 [argos] ingest 401 {"error":"unknown public key"}
 [argos] retry 1 in 412ms

@@ -3,6 +3,21 @@ import type { KeyValueStore } from './storage.js';
 const DECISION = 'argos.consent';
 
 export type ConsentState = 'granted' | 'denied' | 'unknown';
+export type PrivacySignal = 'gpc' | 'dnt';
+
+interface SignalSource {
+  globalPrivacyControl?: boolean;
+  doNotTrack?: string | null;
+}
+
+/** What the browser itself says: Global Privacy Control, or Do Not Track in any of its spellings. */
+export function privacySignal(): PrivacySignal | undefined {
+  const nav = globalThis.navigator as SignalSource | undefined;
+  if (nav?.globalPrivacyControl === true) return 'gpc';
+  // Safari and old IE expose DNT on window, and 'yes' is Firefox's old value.
+  const dnt = [nav?.doNotTrack, (globalThis as SignalSource).doNotTrack];
+  return dnt.some((value) => value === '1' || value === 'yes') ? 'dnt' : undefined;
+}
 
 /**
  * Whether this visitor has agreed to be measured.
@@ -14,6 +29,10 @@ export type ConsentState = 'granted' | 'denied' | 'unknown';
  * events collected before a yes and releasing them after it is still having
  * collected them before the yes.
  *
+ * With the gate on, a GPC or Do Not Track signal reads as a refusal until the
+ * app records a choice of its own: a banner click outranks a browser default,
+ * and without the gate the signal is ignored. It is read live and never stored.
+ *
  * The decision itself is stored. A gate that forgets is a gate that asks on
  * every page, and the answer to that is always the banner everyone clicks away.
  */
@@ -23,10 +42,23 @@ export class Consent {
     private readonly required: boolean,
   ) {}
 
-  state(): ConsentState {
+  private stored(): 'granted' | 'denied' | undefined {
     const stored = this.store.get(DECISION);
-    if (stored === 'granted' || stored === 'denied') return stored;
-    return 'unknown';
+    return stored === 'granted' || stored === 'denied' ? stored : undefined;
+  }
+
+  /** The browser signal in force, only for installs that asked for the gate. */
+  signal(): PrivacySignal | undefined {
+    return this.required ? privacySignal() : undefined;
+  }
+
+  /** The signal, when it alone is why the state is `denied`; for the debug log. */
+  cause(): PrivacySignal | undefined {
+    return this.stored() ? undefined : this.signal();
+  }
+
+  state(): ConsentState {
+    return this.stored() ?? (this.signal() ? 'denied' : 'unknown');
   }
 
   /** True when the SDK may store an identity and send an event. */
