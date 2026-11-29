@@ -104,11 +104,14 @@ async function post(
   }
 }
 
+/** A body built per attempt, so a retried batch carries a fresh `sent_at`. */
+export type Body = string | (() => string);
+
 /** POST with backoff. Resolves `false` when the payload was given up on. */
 export async function deliver(
   url: string,
   publicKey: string,
-  body: string,
+  body: Body,
   log?: Log,
 ): Promise<boolean> {
   return (await send(url, publicKey, body, log, false)) !== false;
@@ -128,14 +131,16 @@ export async function deliverForAnswer(
 async function send(
   url: string,
   publicKey: string,
-  body: string,
+  body: Body,
   log: Log | undefined,
   read: boolean,
   limits?: Limits,
 ): Promise<unknown> {
   for (let attempt = 0; ; attempt++) {
     if (limits?.signal?.aborted) return false;
-    const result = await post(url, publicKey, body, log, read, limits);
+    // Ingest reads sent_at as the client clock: a stale one would skew the batch.
+    const payload = typeof body === 'function' ? body() : body;
+    const result = await post(url, publicKey, payload, log, read, limits);
     if (result.status !== null && result.status < 400) return result.answer ?? null;
     const plan = planRetry(result, attempt);
     if (!plan.retry || limits?.signal?.aborted) return false;
@@ -222,7 +227,7 @@ export class Transport {
       const batch = this.buffer.splice(0, this.config.maxBatchSize);
       const { url, publicKey, log } = this.config;
       log?.(`flush ${String(batch.length)} via fetch`);
-      const delivered = await deliver(url, publicKey, encode(batch), log);
+      const delivered = await deliver(url, publicKey, () => encode(batch), log);
       if (delivered) continue;
       // `deliver` has already retried everything worth retrying. Keeping the
       // rest of the buffer in memory and looping would spend the visitor's
