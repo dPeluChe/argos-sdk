@@ -33,9 +33,26 @@ export function eventFrom(element: Element): { name: string; props: Props } | un
   return { name, props };
 }
 
+// auxclick so a reader can see the middle click, which opens a tab without firing click.
+const CLICK_TYPES = ['click', 'auxclick'];
+
+/** Turns one click into an event, or nothing. */
+export type ClickReader = (event: MouseEvent) => { name: string; props: Props } | undefined;
+
+/** The `data-argos-event` reader: a primary click on the nearest marked ancestor. */
+export const markedClick: ClickReader = (event) => {
+  const start = event.target;
+  if (event.type !== 'click' || !(start instanceof Element)) return undefined;
+  // Nearest marked ancestor, so marking a button still reports when the click
+  // lands on the icon or the text node inside it.
+  const marked = start.closest(`[${EVENT_ATTRIBUTE}]`);
+  return marked ? eventFrom(marked) : undefined;
+};
+
 /**
  * Click tracking without writing JavaScript for each event: mark the element
- * and it reports itself.
+ * and it reports itself. Outbound links and downloads ride the same listener
+ * as extra readers.
  *
  * One delegated listener rather than one per element, because the elements a
  * single-page app cares about are mounted and unmounted constantly and a
@@ -50,7 +67,10 @@ export function eventFrom(element: Element): { name: string; props: Props } | un
 export class ClickTracker {
   private listener: ((event: Event) => void) | undefined;
 
-  constructor(private readonly emit: (name: string, props: Props) => void) {}
+  constructor(
+    private readonly emit: (name: string, props: Props) => void,
+    private readonly readers: ClickReader[] = [markedClick],
+  ) {}
 
   start(): void {
     if (this.listener) return;
@@ -58,31 +78,28 @@ export class ClickTracker {
     if (!target) return;
 
     this.listener = (event: Event) => {
-      this.capture(event);
+      this.capture(event as MouseEvent);
     };
     // Capture phase: a handler that stops propagation on the way up — common in
     // menus and modals — would otherwise silently delete the event.
-    target.addEventListener('click', this.listener, { capture: true, passive: true });
+    for (const type of CLICK_TYPES) {
+      target.addEventListener(type, this.listener, { capture: true, passive: true });
+    }
   }
 
   stop(): void {
     if (!this.listener) return;
-    (globalThis.document as Document | undefined)?.removeEventListener('click', this.listener, {
-      capture: true,
-    });
+    const target = globalThis.document as Document | undefined;
+    for (const type of CLICK_TYPES) {
+      target?.removeEventListener(type, this.listener, { capture: true });
+    }
     this.listener = undefined;
   }
 
-  private capture(event: Event): void {
-    const start = event.target;
-    if (!(start instanceof Element)) return;
-
-    // Nearest marked ancestor, so marking a button still reports when the click
-    // lands on the icon or the text node inside it.
-    const marked = start.closest(`[${EVENT_ATTRIBUTE}]`);
-    if (!marked) return;
-
-    const found = eventFrom(marked);
-    if (found) this.emit(found.name, found.props);
+  private capture(event: MouseEvent): void {
+    for (const read of this.readers) {
+      const found = read(event);
+      if (found) this.emit(found.name, found.props);
+    }
   }
 }

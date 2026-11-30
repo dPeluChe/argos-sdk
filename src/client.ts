@@ -1,7 +1,8 @@
 import { browserProps, campaignProps } from './context.js';
 import { eventsUrl, identifyUrl, resolveEndpoint, type Endpoint } from './dsn.js';
 import { uuidv4 } from './ids.js';
-import { ClickTracker } from './clicks.js';
+import { ClickTracker, markedClick, type ClickReader } from './clicks.js';
+import { linkReader, originAndPath } from './links.js';
 import { EngagementTracker, type EngagementReport } from './engagement.js';
 import { claimPage, PageviewTracker } from './pageviews.js';
 import { Consent, type ConsentState } from './consent.js';
@@ -85,10 +86,13 @@ export class ArgosClient {
       this.pageviews.start();
     }
 
-    if (options.autoClicks === true) {
+    const readers: ClickReader[] = options.autoClicks === true ? [markedClick] : [];
+    const links = linkReader(options.autoOutbound, options.autoDownloads);
+    if (links) readers.push(links);
+    if (readers.length) {
       this.clicks = new ClickTracker((name, props) => {
         this.track(name, props);
-      });
+      }, readers);
       this.clicks.start();
     }
 
@@ -144,12 +148,25 @@ export class ArgosClient {
   /** Deduplicated against the last page reported, auto or manual. */
   pageview(path?: string): void {
     this.pageviews?.flush();
-    const loc = globalThis.location as Location | undefined;
-    const props: Props = { path: path ?? loc?.pathname ?? '/' };
+    const props: Props = { path: currentPath(path) };
     if (!claimPage(props.path as string)) return;
     const referrer = (globalThis.document as Document | undefined)?.referrer;
     if (referrer) props.referrer = referrer;
     this.emitPageview(props);
+  }
+
+  /** For a framework's 404 page: the path that was not found, and who linked to it. */
+  notFound(path?: string): void {
+    const props: Props = { path: currentPath(path) };
+    const referrer = (globalThis.document as Document | undefined)?.referrer;
+    if (referrer) {
+      try {
+        props.referrer = originAndPath(new URL(referrer));
+      } catch {
+        // An unparsable referrer is dropped rather than sent raw.
+      }
+    }
+    this.track('not_found', props);
   }
 
   /** The previous page's engagement goes first, then the view with a new id. */
@@ -350,6 +367,10 @@ export class ArgosClient {
     if (props) event.props = props;
     return event;
   }
+}
+
+function currentPath(path?: string): string {
+  return path ?? (globalThis.location as Location | undefined)?.pathname ?? '/';
 }
 
 function onPageHidden(handler: () => void): () => void {

@@ -24,7 +24,8 @@ src/
   instrument.ts   the opt-in fetch wrapper and its origin allowlist
   pageviews.ts    history patching, page identity, SPA pageviews
   engagement.ts   engaged time per page
-  clicks.ts       data-argos-event click tracking
+  clicks.ts       the delegated click listener and the data-argos-event reader
+  links.ts        outbound_click and file_download readers for that listener
   context.ts      campaign parameters and the browser-only entry context
   vitals.ts       LCP, CLS, INP, FCP, TTFB on PerformanceObserver
   heartbeat.ts    startup heartbeat, Sentry detection, outdated-SDK notice
@@ -373,6 +374,27 @@ User-Agent.
 Everything degrades to absence: a missing `screen`, `navigator` or window
 dimension drops those keys instead of sending zeros, and no `location` at all
 produces a pageview with no attribution rather than an exception.
+
+### Outbound links and downloads
+
+Decided 2026-11-30, modelled on Plausible. Both are readers on the one
+`ClickTracker` listener, so enabling them with `autoClicks` adds no second
+listener. `click` covers plain and ctrl/cmd clicks; `auxclick` with button 1
+covers the middle click, which opens a tab without a `click`.
+
+Outbound compares `host`, not the registrable domain: a subdomain is outbound,
+as in Plausible, and deciding "same site" would need the public suffix list.
+`mailto:` and `tel:` are skipped; Plausible reports them separately and nobody
+asked for that. The URL keeps origin and path only: the query is where tokens,
+emails and signed-URL secrets live, and there is no option to keep it.
+
+The navigation is never delayed. Plausible holds a same-tab outbound click for
+up to 5 s to make sure its request leaves; here the event is enqueued
+synchronously and the `pagehide` beacon carries it, so a browser that kills the
+page without `pagehide` can lose one.
+
+`notFound()` is explicit rather than detected: a soft 404 in an SPA has no
+status code the browser can see.
 
 ### Web vitals semantics
 

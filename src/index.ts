@@ -14,6 +14,7 @@ export { browserProps, campaignProps } from './context.js';
 export { correlate, type CorrelatableEvent } from './sentry.js';
 export { pageKey, PageviewTracker } from './pageviews.js';
 export { ClickTracker, eventFrom, EVENT_ATTRIBUTE } from './clicks.js';
+export { DOWNLOAD_EXTENSIONS } from './links.js';
 export {
   rate,
   VitalsCollector,
@@ -91,6 +92,11 @@ export function identify(userId: string): void {
 
 export function pageview(path?: string): void {
   current?.pageview(path);
+}
+
+/** Call from the app's 404 page; `path` defaults to `location.pathname`. */
+export function notFound(path?: string): void {
+  current?.notFound(path);
 }
 
 export function flush(): Promise<void> {

@@ -224,6 +224,7 @@ init({ projectId: '42', publicKey: 'a1b2c3d4e5f6', host: 'https://ingest.argos.d
 | `init(options)`                      | Creates the client, starts the flush timer, returns it                    |
 | `track(name, props?)`                | Queues a product event                                                    |
 | `pageview(path?)`                    | `track('pageview', …)` with attribution; defaults to `location.pathname`  |
+| `notFound(path?)`                    | `track('not_found', …)` from a 404 page; see "Outbound links…" below      |
 | `identify(userId)`                   | Writes the `anon_id → user_id` alias and stamps `user_id` on later events |
 | `account(accountId)`                 | Sets the tenant; sticky, stamped on every later event                     |
 | `signOut()`                          | Clears the user and the tenant                                            |
@@ -409,6 +410,8 @@ The wire contract is in [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md#agent-teleme
 | `webVitals`       | `true`       | One `web_vital` event per metric, on page hide               |
 | `engagement`      | `true`       | `page_engagement` events: engaged time per page — see below  |
 | `autoClicks`      | `false`      | Track elements marked `data-argos-event` — see below         |
+| `autoOutbound`    | `false`      | `outbound_click` on links to another host — see below        |
+| `autoDownloads`   | `false`      | `true` or a list of extensions: `file_download` — see below  |
 | `requireConsent`  | `false`      | See "Consent" above                                          |
 | `debug`           | `false`      | Log what the SDK does to the console — see below             |
 | `heartbeat`       | `true`       | One startup heartbeat — see "Startup heartbeat"              |
@@ -557,6 +560,49 @@ One delegated listener, registered on the capture phase so a menu or modal that
 calls `stopPropagation` cannot silently delete the event. It is passive and
 never calls `preventDefault`: an analytics listener that can cancel a click can
 break a checkout button.
+
+### Outbound links, file downloads and 404s
+
+```ts
+init({ dsn, autoOutbound: true, autoDownloads: true });
+```
+
+| Event            | Props                       | Sent when                                                             |
+| ---------------- | --------------------------- | --------------------------------------------------------------------- |
+| `outbound_click` | `url`, `host`               | A link to another host is clicked, ctrl/cmd-clicked or middle-clicked |
+| `file_download`  | `url`, `extension`          | A link whose path ends in a download extension is clicked             |
+| `not_found`      | `path`, `referrer` (if any) | The app calls `notFound()`                                            |
+
+- **Outbound** means a different `host` than the page's, so a subdomain
+  (`docs.example.com` from `www.example.com`) and another port count, as in
+  Plausible. `mailto:`, `tel:` and other non-http links are never reported.
+- **Downloads** use Plausible's list (`DOWNLOAD_EXTENSIONS`: pdf, xlsx, docx,
+  zip, dmg, mp4 and so on). An array replaces it:
+  `autoDownloads: [...DOWNLOAD_EXTENSIONS, 'epub']`. A file on another host is a
+  `file_download`, never also an `outbound_click`.
+- `url` is origin and path only, capped at 2048 characters: the query string
+  and the fragment are dropped, because that is where tokens and emails ride.
+- Same listener as `autoClicks`: capture phase, passive, never delays or
+  cancels the navigation. A link that leaves the page is sent by the unload
+  flush (`sendBeacon`). A marked `data-argos-event` link reports both events.
+
+`notFound(path?)` defaults to `location.pathname`; `referrer` is
+`document.referrer` without its query. Call it once from the 404 page:
+
+```tsx
+// Next.js app/not-found.tsx
+'use client';
+import { useEffect } from 'react';
+import { notFound } from '@argos/browser';
+
+export default function NotFound() {
+  useEffect(() => notFound(), []);
+  return <h1>Page not found</h1>;
+}
+```
+
+In React Router or Vue Router, call it from the catch-all route's component on
+mount. All three events wait for consent like any other.
 
 ### Web vitals
 
