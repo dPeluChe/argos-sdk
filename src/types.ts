@@ -86,6 +86,16 @@ export interface InitOptions {
    */
   autoClicks?: boolean;
   /**
+   * Report clicks (and middle-clicks) on links to another host as
+   * `outbound_click { url, host }`, the URL without its query string. Off by default.
+   */
+  autoOutbound?: boolean;
+  /**
+   * Report clicks on links to files as `file_download { url, extension }`.
+   * `true` uses Plausible's extension list; an array replaces it. Off by default.
+   */
+  autoDownloads?: boolean | string[];
+  /**
    * Store nothing and send nothing until `grantConsent()` is called.
    *
    * Off by default, so upgrading does not silently stop an install's data

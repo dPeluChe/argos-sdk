@@ -31,10 +31,11 @@ import { dirname, resolve } from 'node:path';
 // Opt-in request timeout and abort in the shared transport (for agents flush): +0.3 KB raw / +0.1 KB gzip.
 // Route settle timer, sessionStorage fallback and automation hint: +0.6 KB raw / +80 B gzip.
 // GPC/DNT under the consent gate, plus the gate on Sentry correlation and trace headers: +1.1 KB raw / +0.3 KB gzip.
+// Outbound links, file downloads, notFound() and the click reader list: +2.5 KB raw / +0.8 KB gzip.
 // Limits are the measured size plus about 2%.
 const BUDGETS = [
-  { entry: 'dist/index.js', maxRawBytes: 51_700, maxGzipBytes: 16_050 },
-  { entry: 'dist/index.cjs', maxRawBytes: 51_950, maxGzipBytes: 15_450 },
+  { entry: 'dist/index.js', maxRawBytes: 54_200, maxGzipBytes: 16_850 },
+  { entry: 'dist/index.cjs', maxRawBytes: 54_500, maxGzipBytes: 16_250 },
 ];
 
 const IMPORT = /from\s*['"](\.[^'"]+)['"]/g;
