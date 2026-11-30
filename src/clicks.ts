@@ -39,13 +39,25 @@ const CLICK_TYPES = ['click', 'auxclick'];
 /** Turns one click into an event, or nothing. */
 export type ClickReader = (event: MouseEvent) => { name: string; props: Props } | undefined;
 
+/**
+ * The nearest element on the click's path matching `selector`. The composed
+ * path crosses shadow roots, so a click inside a web component still finds it.
+ */
+export function closestOnPath(event: Event, selector: string): Element | undefined {
+  const path = event.composedPath();
+  const nodes = path.length ? path : [event.target];
+  for (const node of nodes) {
+    if (node instanceof Element && node.matches(selector)) return node;
+  }
+  return undefined;
+}
+
 /** The `data-argos-event` reader: a primary click on the nearest marked ancestor. */
 export const markedClick: ClickReader = (event) => {
-  const start = event.target;
-  if (event.type !== 'click' || !(start instanceof Element)) return undefined;
+  if (event.type !== 'click') return undefined;
   // Nearest marked ancestor, so marking a button still reports when the click
   // lands on the icon or the text node inside it.
-  const marked = start.closest(`[${EVENT_ATTRIBUTE}]`);
+  const marked = closestOnPath(event, `[${EVENT_ATTRIBUTE}]`);
   return marked ? eventFrom(marked) : undefined;
 };
 

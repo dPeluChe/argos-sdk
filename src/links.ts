@@ -1,4 +1,4 @@
-import type { ClickReader } from './clicks.js';
+import { closestOnPath, type ClickReader } from './clicks.js';
 
 /** Plausible's list, so numbers compare across the two tools. */
 export const DOWNLOAD_EXTENSIONS =
@@ -9,7 +9,7 @@ export const DOWNLOAD_EXTENSIONS =
 // Ingest cuts top-level strings at 2048 chars.
 const MAX_URL = 2048;
 
-/** Origin and path only: a query string or fragment can carry tokens and emails. */
+/** Origin and path only. Drops the query and fragment, not secrets in the path. */
 export function originAndPath(url: URL): string {
   return (url.origin + url.pathname).slice(0, MAX_URL);
 }
@@ -34,15 +34,15 @@ export function linkReader(
 
   return (event) => {
     const here = globalThis.location as Location | undefined;
-    const start = event.target;
     // auxclick also fires for the right button; only the middle one opens a link.
-    if (event.type === 'auxclick' && event.button !== 1) return undefined;
-    if (!here || !(start instanceof Element)) return undefined;
-    const href = start.closest('a[href], area[href]')?.getAttribute('href');
-    if (!href) return undefined;
+    if (!here || (event.type === 'auxclick' && event.button !== 1)) return undefined;
+    const link = closestOnPath(event, 'a[href], area[href]');
+    const href = link?.getAttribute('href');
+    if (!link || !href) return undefined;
     let url: URL;
     try {
-      url = new URL(href, here.href);
+      // baseURI is what the browser resolves against, <base href> included.
+      url = new URL(href, link.baseURI);
     } catch {
       return undefined;
     }

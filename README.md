@@ -580,8 +580,13 @@ init({ dsn, autoOutbound: true, autoDownloads: true });
   zip, dmg, mp4 and so on). An array replaces it:
   `autoDownloads: [...DOWNLOAD_EXTENSIONS, 'epub']`. A file on another host is a
   `file_download`, never also an `outbound_click`.
-- `url` is origin and path only, capped at 2048 characters: the query string
-  and the fragment are dropped, because that is where tokens and emails ride.
+- `url` is origin and path only, capped at 2048 characters. The query string
+  and the fragment are dropped, which removes the common place for tokens and
+  emails but not all of them: a secret in the path itself (`/reset/<token>`,
+  a signed download path) is sent as is. Do not use these options on pages that
+  link to such URLs, or track those links yourself.
+- Links resolve against `<base href>` like the browser does, and links or
+  marked elements inside a shadow root are found through the composed path.
 - Same listener as `autoClicks`: capture phase, passive, never delays or
   cancels the navigation. A link that leaves the page is sent by the unload
   flush (`sendBeacon`). A marked `data-argos-event` link reports both events.

@@ -385,8 +385,12 @@ covers the middle click, which opens a tab without a `click`.
 Outbound compares `host`, not the registrable domain: a subdomain is outbound,
 as in Plausible, and deciding "same site" would need the public suffix list.
 `mailto:` and `tel:` are skipped; Plausible reports them separately and nobody
-asked for that. The URL keeps origin and path only: the query is where tokens,
-emails and signed-URL secrets live, and there is no option to keep it.
+asked for that. The URL keeps origin and path only: the query is the usual home
+of tokens, emails and signed-URL secrets, and there is no option to keep it. A
+secret in the path still goes out; the README says so.
+
+The link is the one the browser would follow: `href` resolved against `baseURI`
+(so `<base href>` applies), found on `composedPath()` so shadow DOM is crossed.
 
 The navigation is never delayed. Plausible holds a same-tab outbound click for
 up to 5 s to make sure its request leaves; here the event is enqueued

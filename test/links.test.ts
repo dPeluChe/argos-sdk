@@ -80,6 +80,39 @@ describe('outbound links', () => {
     expect(sent()).toEqual([]);
   });
 
+  it('resolves a relative link against <base href>, as the browser does', async () => {
+    const base = document.createElement('base');
+    base.href = 'https://static.example.org/v2/';
+    document.head.append(base);
+    try {
+      await clickLink('guide', on);
+    } finally {
+      base.remove();
+    }
+
+    expect(sent()).toEqual([
+      [
+        'outbound_click',
+        { url: 'https://static.example.org/v2/guide', host: 'static.example.org' },
+      ],
+    ]);
+  });
+
+  it('finds links and marked elements inside a shadow root', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML =
+      '<a href="https://example.org/x" data-argos-event="widget_clicked"><b>go</b></a>';
+    const client = init({ dsn: DSN, heartbeat: false, autoClicks: true, autoOutbound: true });
+    root
+      .querySelector('b')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    await client?.flush();
+
+    expect(sent().map(([name]) => name)).toEqual(['widget_clicked', 'outbound_click']);
+  });
+
   it('is off unless asked for', async () => {
     await clickLink('https://example.org/', { dsn: DSN, autoClicks: true });
 
