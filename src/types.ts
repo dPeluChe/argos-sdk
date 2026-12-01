@@ -95,9 +95,10 @@ export interface InitOptions {
    */
   heartbeat?: boolean;
   /**
-   * Server only: repeat the heartbeat this often, in milliseconds. A backend
-   * that stops beating is then detectable as silence instead of looking like a
-   * quiet install. Defaults to 60000; `false` keeps the single startup beat.
+   * Server only, and opt-in: repeat the heartbeat this often, in milliseconds
+   * between 60000 and 3600000. Unset leaves the single startup beat, which is
+   * what a serverless function or a short-lived script needs. Setting it
+   * declares the cadence to ingest, which then creates the keepalive monitor.
    */
   heartbeatInterval?: number | false;
   /**

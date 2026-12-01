@@ -8,21 +8,28 @@ import { spineFrom, type HeaderSource, type Spine } from './spine.js';
 
 export { spineFrom, parseBaggage, type Spine, type HeaderSource } from './spine.js';
 
-/** A minute apart: often enough to notice a dead process, cheap enough to ignore. */
-const DEFAULT_HEARTBEAT_INTERVAL = 60_000;
-
-/** The monitor schedule is minute-granular and caps at an hour, so a beat can
- *  never promise a slower cadence than this. */
+/** The monitor schedule is minute-granular: a beat can never promise less than
+ *  a minute, nor more than an hour. */
+const MIN_HEARTBEAT_INTERVAL = 60_000;
 const MAX_HEARTBEAT_INTERVAL = 3_600_000;
 
 /** Spreads a fleet that booted together, so beats never arrive in lockstep. */
 const HEARTBEAT_JITTER = 0.1;
 
-// One heartbeat per process: the beat proves the process is alive, so a second
-// ArgosServer in the same realm must not double the rate. The owner releases it
-// on close, which is what lets a restart inside one process beat again.
-let beatRunning = false;
-let beatsSent = 0;
+// One beater per process, shared across module instances: an app that loads both
+// the ESM and the CJS build must not beat twice. A global symbol is the only
+// state both copies see.
+const BEAT_KEY = Symbol.for('argos.server.beat');
+
+interface BeatState {
+  running: boolean;
+  sent: number;
+}
+
+const beat: BeatState = (() => {
+  const holder = globalThis as unknown as Record<symbol, BeatState | undefined>;
+  return (holder[BEAT_KEY] ??= { running: false, sent: 0 });
+})();
 
 /**
  * The server half. It sends product events that happened where no browser was
@@ -54,24 +61,27 @@ export class ArgosServer {
     this.log?.(`init ${this.endpoint.baseUrl} project ${this.endpoint.projectId}`);
     this.environment = options.environment ?? 'production';
     this.release = options.release;
-    if (options.heartbeat !== false && !beatRunning) {
-      beatRunning = true;
+    if (options.heartbeat !== false && !beat.running) {
+      beat.running = true;
       this.ownsBeat = true;
-      const configured = options.heartbeatInterval ?? DEFAULT_HEARTBEAT_INTERVAL;
-      if (configured !== false && configured > 0) {
-        // Clamp the beat with the declaration: promising a slower cadence than
-        // the one sent would get a healthy process marked missed.
-        const every = Math.min(configured, MAX_HEARTBEAT_INTERVAL);
-        this.declaredIntervalSeconds = Math.max(60, Math.ceil(every / 60_000) * 60);
-        this.scheduleBeat(every);
+      const every = options.heartbeatInterval;
+      if (typeof every === 'number' && every > 0) {
+        // Periodic is opt-in on purpose: without the option the SDK keeps its
+        // single startup beat, so a serverless function that freezes between
+        // invocations, or a script that exits, is never reported as dead.
+        // Clamp the beat with the declaration, never one without the other.
+        const period = Math.min(Math.max(every, MIN_HEARTBEAT_INTERVAL), MAX_HEARTBEAT_INTERVAL);
+        this.declaredIntervalSeconds = Math.ceil(period / 60_000) * 60;
+        this.scheduleBeat(period);
       }
       this.beat();
     }
   }
 
   /**
-   * Stops the periodic heartbeat. Call `flush()` first when events are pending:
-   * this cancels the timer and sends nothing.
+   * Stops the periodic heartbeat. Meant for process shutdown: a second instance
+   * in the same process does not take the beat over, so the process reads as
+   * dead until it exits. Call `flush()` first when events are pending.
    */
   close(): void {
     this.closed = true;
@@ -80,7 +90,7 @@ export class ArgosServer {
       this.beatTimer = undefined;
     }
     if (this.ownsBeat) {
-      beatRunning = false;
+      beat.running = false;
       this.ownsBeat = false;
     }
   }
@@ -88,9 +98,9 @@ export class ArgosServer {
   /** A fresh period per beat: `sendHeartbeat` dedupes per realm, and only the
    *  process owner beats, so a unique token is enough to let repeats through. */
   private beat(): void {
-    beatsSent += 1;
+    beat.sent += 1;
     sendHeartbeat(
-      `process-${String(beatsSent)}`,
+      `process-${String(beat.sent)}`,
       this.endpoint,
       {
         environment: this.environment,

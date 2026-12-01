@@ -126,16 +126,19 @@ page or process (read off its global, never imported), or `null`.
 - **Browser:** at most once per browser per day (the date is kept in
   `localStorage` under `argos.heartbeat`; without storage, once per page load),
   and only once consent allows sending. `runtime` is `browser`.
-- **Server:** once per process right after `initServer`, then every
-  `heartbeatInterval` milliseconds (60 000 by default, capped at one hour) so a
-  backend that stops beating is visible as silence. Each repeat is jittered
-  ±10 % so a fleet that booted together never arrives in lockstep, and each beat
-  declares `interval_seconds` (rounded up to whole minutes, never above 3600) so
-  Argos creates the `keepalive` monitor that judges the silence.
-  `heartbeatInterval: false` keeps the single startup beat and declares no
-  cadence; `close()` stops the timer. A second `initServer` in the same process
-  does not double the rate: the beat proves the process is alive. `runtime` is
-  `node`, `sdk.name` is `@argos/browser/server`.
+- **Server:** one beat right after `initServer`, and a periodic one only when
+  `heartbeatInterval` is set (60 000 to 3 600 000 ms, clamped). Periodic is
+  opt-in on purpose: a serverless function that freezes between invocations, or
+  a script that exits, would otherwise be reported as dead. A long-running
+  server enables it with `heartbeatInterval: 60_000`, which costs about 1,440
+  requests per day per process. Each repeat is jittered ±10 % so a fleet that
+  booted together never arrives in lockstep, and each beat declares
+  `interval_seconds` (rounded up to whole minutes) so Argos creates the
+  `keepalive` monitor that judges the silence. `close()` stops the timer and is
+  meant for process shutdown: a second `initServer` in the same process does not
+  take the beat over, because the beat proves the process is alive, not the
+  instance. `heartbeat: false` turns every beat off. `runtime` is `node`,
+  `sdk.name` is `@argos/browser/server`.
 - **Agents:** once per process, right after `initAgents`. `runtime` is `node`,
   `sdk.name` is `@argos/browser/agents`.
 

@@ -8,8 +8,15 @@ let fetchMock: ReturnType<typeof vi.fn>;
 // The per-process guard is module state, so each test gets fresh modules.
 const server = () => import('../src/server/index.js');
 
+// The beat owner lives on globalThis so the ESM and CJS builds share it; a
+// fresh module graph alone keeps the previous test's owner alive.
+const forgetBeatOwner = (): void => {
+  (globalThis as unknown as Record<symbol, unknown>)[Symbol.for('argos.server.beat')] = undefined;
+};
+
 beforeEach(() => {
   vi.resetModules();
+  forgetBeatOwner();
   vi.useFakeTimers();
   fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
   vi.stubGlobal('fetch', fetchMock);
@@ -18,6 +25,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  forgetBeatOwner();
 });
 
 const beats = () => fetchMock.mock.calls.length;
@@ -29,27 +37,46 @@ const body = (index: number): Record<string, unknown> =>
   >;
 
 describe('periodic heartbeat', () => {
-  it('beats on the configured interval, not only at startup', async () => {
+  it('sends only the startup beat unless a cadence is asked for', async () => {
     const { initServer } = await server();
-    const instance = initServer({ dsn: DSN, heartbeatInterval: 1000 });
+    const instance = initServer({ dsn: DSN });
     await vi.advanceTimersByTimeAsync(1);
     expect(beats()).toBe(1);
 
-    await vi.advanceTimersByTimeAsync(10_000);
-    // Jitter is ±10%, so ten seconds hold nine to eleven periodic beats.
+    // Two hours later: nothing. A serverless function that froze, or a script
+    // that exited, must not look dead.
+    await vi.advanceTimersByTimeAsync(2 * 3_600_000);
+    expect(beats()).toBe(1);
+    expect(body(0)).not.toHaveProperty('interval_seconds');
+    instance.close();
+  });
+
+  it('beats on the configured interval and declares it', async () => {
+    const { initServer } = await server();
+    const instance = initServer({ dsn: DSN, heartbeatInterval: 60_000 });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(beats()).toBe(1);
+    expect(body(0).interval_seconds).toBe(60);
+
+    await vi.advanceTimersByTimeAsync(600_000);
+    // Jitter is ±10%, so ten minutes hold nine to eleven periodic beats.
     expect(beats()).toBeGreaterThanOrEqual(10);
     expect(beats()).toBeLessThanOrEqual(12);
     instance.close();
   });
 
-  it('declares the cadence the monitor will hold it to', async () => {
+  it('floors a sub-minute interval at one minute', async () => {
     const { initServer } = await server();
     const instance = initServer({ dsn: DSN, heartbeatInterval: 1000 });
     await vi.advanceTimersByTimeAsync(1);
-
-    // A sub-minute interval still declares a whole minute: the schedule is
-    // minute-granular, and the expectation must never be shorter than the beat.
+    expect(beats()).toBe(1);
     expect(body(0).interval_seconds).toBe(60);
+
+    // A one-second beat would send sixty of these; the floor is one minute.
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(beats()).toBe(1);
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(beats()).toBe(2);
     instance.close();
   });
 
@@ -78,61 +105,48 @@ describe('periodic heartbeat', () => {
     instance.close();
   });
 
-  it('uses a minute by default', async () => {
-    const { initServer } = await server();
-    const instance = initServer({ dsn: DSN });
-    await vi.advanceTimersByTimeAsync(1);
-    expect(beats()).toBe(1);
-
-    // The first repeat lands between 54 and 66 seconds.
-    await vi.advanceTimersByTimeAsync(50_000);
-    expect(beats()).toBe(1);
-
-    await vi.advanceTimersByTimeAsync(20_000);
-    expect(beats()).toBe(2);
-    instance.close();
-  });
-
   it('stops beating after close', async () => {
     const { initServer } = await server();
-    const instance = initServer({ dsn: DSN, heartbeatInterval: 1000 });
-    await vi.advanceTimersByTimeAsync(1);
+    const instance = initServer({ dsn: DSN, heartbeatInterval: 60_000 });
+    await vi.advanceTimersByTimeAsync(100_000);
     const before = beats();
+    expect(before).toBe(2);
 
     instance.close();
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(600_000);
     expect(beats()).toBe(before);
   });
 
-  it('keeps only the startup beat with heartbeatInterval: false', async () => {
+  it('does not hand the beat to another instance on close', async () => {
     const { initServer } = await server();
-    const instance = initServer({ dsn: DSN, heartbeatInterval: false });
-    await vi.advanceTimersByTimeAsync(1);
-    expect(beats()).toBe(1);
-    // No repeat means no cadence to declare, so no monitor either.
-    expect(body(0)).not.toHaveProperty('interval_seconds');
+    const first = initServer({ dsn: DSN, heartbeatInterval: 60_000 });
+    initServer({ dsn: DSN, heartbeatInterval: 60_000 });
+    await vi.advanceTimersByTimeAsync(100_000);
+    const before = beats();
 
-    await vi.advanceTimersByTimeAsync(120_000);
-    expect(beats()).toBe(1);
-    instance.close();
+    // close() is for process shutdown: the second instance stays quiet instead
+    // of taking over, which is the documented trade.
+    first.close();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(beats()).toBe(before);
   });
 
   it('sends nothing with heartbeat: false', async () => {
     const { initServer } = await server();
-    initServer({ dsn: DSN, heartbeat: false, heartbeatInterval: 1000 });
-    await vi.advanceTimersByTimeAsync(10_000);
+    initServer({ dsn: DSN, heartbeat: false, heartbeatInterval: 60_000 });
+    await vi.advanceTimersByTimeAsync(600_000);
     expect(beats()).toBe(0);
   });
 
   it('keeps one beat per process when two servers are built', async () => {
     const { initServer } = await server();
-    const first = initServer({ dsn: DSN, heartbeatInterval: 1000 });
-    initServer({ dsn: DSN, heartbeatInterval: 1000 });
+    const first = initServer({ dsn: DSN, heartbeatInterval: 60_000 });
+    initServer({ dsn: DSN, heartbeatInterval: 60_000 });
 
-    await vi.advanceTimersByTimeAsync(5_000);
-    // One owner, so five seconds of beats, not ten.
+    await vi.advanceTimersByTimeAsync(300_000);
+    // One owner: five minutes of beats, not ten.
     expect(beats()).toBeGreaterThanOrEqual(5);
-    expect(beats()).toBeLessThanOrEqual(7);
+    expect(beats()).toBeLessThanOrEqual(6);
     first.close();
   });
 });
