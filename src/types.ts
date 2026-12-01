@@ -114,6 +114,13 @@ export interface InitOptions {
    */
   heartbeat?: boolean;
   /**
+   * Server only, and opt-in: repeat the heartbeat this often, in milliseconds
+   * between 60000 and 3600000. Unset leaves the single startup beat, which is
+   * what a serverless function or a short-lived script needs. Setting it
+   * declares the cadence to ingest, which then creates the keepalive monitor.
+   */
+  heartbeatInterval?: number | false;
+  /**
    * Stamp pageviews with `visitor_id`, a random id kept in `localStorage` that
    * recognises a returning browser. On by default; `false` neither creates nor
    * sends it. Never sent when consent is missing or storage is unavailable.

@@ -27,6 +27,9 @@ const agentsHalf = () => import('../src/agents/index.js');
 
 beforeEach(() => {
   vi.resetModules();
+  // The beat owner lives on globalThis so the ESM and CJS builds share it; a
+  // fresh module graph alone would keep the previous test's owner alive.
+  (globalThis as unknown as Record<symbol, unknown>)[Symbol.for('argos.server.beat')] = undefined;
   localStorage.clear();
   fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
   vi.stubGlobal('fetch', fetchMock);
@@ -87,7 +90,7 @@ describe('server heartbeat', () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
     const { initServer } = await server();
 
-    expect(() => initServer({ dsn: DSN, debug: true })).not.toThrow();
+    expect(() => initServer({ dsn: DSN, debug: true, heartbeatInterval: false })).not.toThrow();
     await vi.runAllTimersAsync();
 
     expect(info).toHaveBeenCalledWith('[argos] heartbeat failed');

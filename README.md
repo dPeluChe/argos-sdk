@@ -116,10 +116,10 @@ does not require consent does not read that silence as a fresh yes.
 The startup heartbeat (below) follows the same gate: with `requireConsent` on,
 it waits for `grantConsent()`, and after a refusal it is never sent.
 
-## Startup heartbeat
+## Heartbeat
 
 An install that only reports errors cannot prove it is live: no news is not
-evidence. So `init`, `initServer` and `initAgents` each send one small heartbeat to
+evidence. So `init`, `initServer` and `initAgents` each send a small heartbeat to
 `POST /api/{project}/heartbeat/`, and ingest's `GET /api/{project}/check` lists
 what has checked in under `components` (contract:
 [`../docs/INGEST_API.md`](../docs/INGEST_API.md)).
@@ -147,7 +147,18 @@ page or process (read off its global, never imported), or `null`.
 - **Browser:** at most once per browser per day (the date is kept in
   `localStorage` under `argos.heartbeat`; without storage, once per page load),
   and only once consent allows sending. `runtime` is `browser`.
-- **Server:** once per process, right after `initServer`. `runtime` is `node`,
+- **Server:** one beat right after `initServer`, and a periodic one only when
+  `heartbeatInterval` is set (60 000 to 3 600 000 ms, clamped). Periodic is
+  opt-in on purpose: a serverless function that freezes between invocations, or
+  a script that exits, would otherwise be reported as dead. A long-running
+  server enables it with `heartbeatInterval: 60_000`, which costs about 1,440
+  requests per day per process. Each repeat is jittered ±10 % so a fleet that
+  booted together never arrives in lockstep, and each beat declares
+  `interval_seconds` (rounded up to whole minutes) so Argos creates the
+  `keepalive` monitor that judges the silence. `close()` stops the timer and is
+  meant for process shutdown: a second `initServer` in the same process does not
+  take the beat over, because the beat proves the process is alive, not the
+  instance. `heartbeat: false` turns every beat off. `runtime` is `node`,
   `sdk.name` is `@argos/browser/server`.
 - **Agents:** once per process, right after `initAgents`. `runtime` is `node`,
   `sdk.name` is `@argos/browser/agents`.
