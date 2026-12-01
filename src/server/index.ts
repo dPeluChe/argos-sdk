@@ -121,7 +121,8 @@ export class ArgosServer {
       this.scheduleBeat(every);
     }, wait);
     // Background housekeeping must never be the reason a process stays alive.
-    timer.unref();
+    // Deno and edge runtimes return a number with no unref.
+    (timer as { unref?: () => void }).unref?.();
     this.beatTimer = timer;
   }
 

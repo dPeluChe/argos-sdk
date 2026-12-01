@@ -37,6 +37,15 @@ const body = (index: number): Record<string, unknown> =>
   >;
 
 describe('periodic heartbeat', () => {
+  it('starts where a timer has no unref, as in Deno and edge runtimes', async () => {
+    const realSetTimeout = globalThis.setTimeout;
+    vi.stubGlobal('setTimeout', (fn: () => void, ms?: number) => Number(realSetTimeout(fn, ms)));
+    const { initServer } = await server();
+    expect(() => {
+      initServer({ dsn: DSN, heartbeatInterval: 60_000 }).close();
+    }).not.toThrow();
+  });
+
   it('sends only the startup beat unless a cadence is asked for', async () => {
     const { initServer } = await server();
     const instance = initServer({ dsn: DSN });

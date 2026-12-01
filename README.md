@@ -155,7 +155,7 @@ page or process (read off its global, never imported), or `null`.
   requests per day per process. Each repeat is jittered ±10 % so a fleet that
   booted together never arrives in lockstep, and each beat declares
   `interval_seconds` (rounded up to whole minutes) so Argos creates the
-  `keepalive` monitor that judges the silence. `close()` stops the timer and is
+  `argos.keepalive` monitor that judges the silence. `close()` stops the timer and is
   meant for process shutdown: a second `initServer` in the same process does not
   take the beat over, because the beat proves the process is alive, not the
   instance. `heartbeat: false` turns every beat off. `runtime` is `node`,
