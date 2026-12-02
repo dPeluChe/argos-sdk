@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ArgosClient } from '../src/client.js';
+import { ArgosServer } from '../src/server/index.js';
 import { DeprecationCollector, matchPattern } from '../src/deprecations.js';
 import { close, flush, init } from '../src/index.js';
-import type { EventBatch, Props } from '../src/types.js';
+import type { EventBatch, InitOptions, Props } from '../src/types.js';
 
 const DSN = 'https://a1b2c3@ingest.argos.dev/42';
 
@@ -251,5 +252,102 @@ describe('the browser client wiring', () => {
     quiet.mockRestore();
 
     expect(sentEvents().filter((candidate) => candidate.kind === 'deprecation')).toHaveLength(1);
+  });
+});
+
+describe('the server capturer', () => {
+  type NodeWarning = Error & { code?: string };
+  const warn = (message: string, extra: Partial<NodeWarning> = {}): void => {
+    process.emit(
+      'warning',
+      Object.assign(new Error(message), { name: 'DeprecationWarning', ...extra }),
+    );
+  };
+  const servers: ArgosServer[] = [];
+  const start = (options: Partial<InitOptions> = {}): ArgosServer => {
+    const server = new ArgosServer({ dsn: DSN, deprecations: true, heartbeat: false, ...options });
+    servers.push(server);
+    return server;
+  };
+  const deprecations = () => sentEvents().filter((candidate) => candidate.kind === 'deprecation');
+
+  afterEach(() => {
+    for (const server of servers.splice(0)) server.close();
+  });
+
+  it('reports a DeprecationWarning without inventing a visit', async () => {
+    const server = start({ release: 'api@2.0.0' });
+    warn('The url.parse() API is deprecated.', { code: 'DEP0025' });
+    await server.flush();
+
+    const event = deprecations()[0];
+    expect(event).toMatchObject({
+      kind: 'deprecation',
+      name: 'deprecation',
+      platform: 'server',
+      release: 'api@2.0.0',
+      props: {
+        origin: 'server',
+        feature: 'DEP0025',
+        message: 'The url.parse() API is deprecated.',
+      },
+    });
+    expect(event.session_id).toBeUndefined();
+    expect(event.anon_id).toBeUndefined();
+  });
+
+  it('ignores the runtime warnings that are not deprecations', async () => {
+    const server = start();
+    process.emit(
+      'warning',
+      Object.assign(new Error('Possible memory leak'), { name: 'MaxListenersExceededWarning' }),
+    );
+    await server.flush();
+    expect(deprecations()).toHaveLength(0);
+  });
+
+  it('caps the stack like the message', async () => {
+    const server = start();
+    warn('Stack API is deprecated.', { stack: 'x'.repeat(10_000) });
+    await server.flush();
+    expect((deprecations()[0].props?.stack as string).length).toBe(2_000);
+  });
+
+  it('adds one process listener however many times it is initialised', () => {
+    start();
+    const listeners = process.listenerCount('warning');
+    for (let i = 0; i < 5; i++) start();
+    expect(process.listenerCount('warning')).toBe(listeners);
+  });
+
+  it('hands the warnings to the latest instance and stops after close', async () => {
+    const first = start();
+    const second = start();
+    warn('Handover API is deprecated.');
+    await first.flush();
+    expect(deprecations()).toHaveLength(0);
+    await second.flush();
+    expect(deprecations()).toHaveLength(1);
+
+    second.close();
+    warn('Closed API is deprecated.');
+    await second.flush();
+    expect(deprecations()).toHaveLength(1);
+  });
+
+  it('never throws where process.on does not exist', () => {
+    const state = (globalThis as unknown as Record<symbol, { listening: boolean } | undefined>)[
+      Symbol.for('argos.server.warnings')
+    ];
+    const listening = state?.listening ?? false;
+    if (state) state.listening = false;
+    const on = process.on.bind(process);
+    Object.defineProperty(process, 'on', { value: undefined, configurable: true, writable: true });
+    try {
+      expect(() => start()).not.toThrow();
+    } finally {
+      process.on = on;
+      if (state) state.listening = listening;
+    }
   });
 });

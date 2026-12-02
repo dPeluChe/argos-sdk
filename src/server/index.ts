@@ -16,20 +16,33 @@ const MAX_HEARTBEAT_INTERVAL = 3_600_000;
 /** Spreads a fleet that booted together, so beats never arrive in lockstep. */
 const HEARTBEAT_JITTER = 0.1;
 
-// One beater per process, shared across module instances: an app that loads both
-// the ESM and the CJS build must not beat twice. A global symbol is the only
-// state both copies see.
-const BEAT_KEY = Symbol.for('argos.server.beat');
+const MESSAGE_MAX = 2_000;
+const WARNINGS_SEEN_MAX = 100;
 
-interface BeatState {
-  running: boolean;
-  sent: number;
+// Per process, shared across module instances: an app that loads both the ESM
+// and the CJS build must not beat or listen twice. A global symbol is the only
+// state both copies see.
+function processState<T>(name: string, initial: T): T {
+  const holder = globalThis as unknown as Record<symbol, T | undefined>;
+  return (holder[Symbol.for(name)] ??= initial);
 }
 
-const beat: BeatState = (() => {
-  const holder = globalThis as unknown as Record<symbol, BeatState | undefined>;
-  return (holder[BEAT_KEY] ??= { running: false, sent: 0 });
-})();
+const beat = processState('argos.server.beat', { running: false, sent: 0 });
+
+type NodeWarning = Error & { code?: string };
+
+interface WarningState {
+  listening: boolean;
+  seen: Set<string>;
+  report?: (warning: NodeWarning) => void;
+}
+
+// One process listener however often initServer runs (hot reload); the latest
+// instance with deprecations on receives.
+const warnings = processState<WarningState>('argos.server.warnings', {
+  listening: false,
+  seen: new Set(),
+});
 
 /**
  * The server half. It sends product events that happened where no browser was
@@ -42,7 +55,8 @@ const beat: BeatState = (() => {
  *
  * Errors are not this SDK's job. Any Sentry SDK reports them to Argos by
  * changing its DSN, so building a second way to do it would be work spent to
- * make somebody choose.
+ * make somebody choose. Node's own `DeprecationWarning`s are, with
+ * `deprecations: true`: no Sentry SDK reports those to Argos.
  */
 export class ArgosServer {
   private readonly endpoint: Endpoint;
@@ -76,7 +90,44 @@ export class ArgosServer {
       }
       this.beat();
     }
+    if (options.deprecations) this.watchWarnings();
   }
+
+  private watchWarnings(): void {
+    // Edge runtimes have no process.on; init must not throw there.
+    const proc = (globalThis as { process?: { on?: unknown } }).process;
+    if (typeof proc?.on !== 'function') return;
+    warnings.report = this.reportWarning;
+    if (warnings.listening) return;
+    warnings.listening = true;
+    process.on('warning', (warning: NodeWarning) => {
+      warnings.report?.(warning);
+    });
+  }
+
+  /** No spine: a cron's warning has no visit behind it, and the wire allows the gap. */
+  private readonly reportWarning = ({ name, message, code, stack }: NodeWarning): void => {
+    if (name !== 'DeprecationWarning' || !message) return;
+    const signature = `${code ?? ''}:${message.slice(0, 80)}`;
+    if (warnings.seen.has(signature)) return;
+    // Clearing lets a long-lived process report again, which tells the registry it persists.
+    if (warnings.seen.size >= WARNINGS_SEEN_MAX) warnings.seen.clear();
+    warnings.seen.add(signature);
+    const props: Props = { message: message.slice(0, MESSAGE_MAX), origin: 'server' };
+    if (code) props.feature = code;
+    if (stack) props.stack = stack.slice(0, MESSAGE_MAX);
+    const event: ArgosEvent = {
+      event_id: uuidv4(),
+      event_time: new Date().toISOString(),
+      kind: 'deprecation',
+      name: 'deprecation',
+      environment: this.environment,
+      platform: 'server',
+      props,
+    };
+    if (this.release) event.release = this.release;
+    this.accept(event);
+  };
 
   /**
    * Stops the periodic heartbeat. Meant for process shutdown: a second instance
@@ -93,6 +144,7 @@ export class ArgosServer {
       beat.running = false;
       this.ownsBeat = false;
     }
+    if (warnings.report === this.reportWarning) warnings.report = undefined;
   }
 
   /** A fresh period per beat: `sendHeartbeat` dedupes per realm, and only the

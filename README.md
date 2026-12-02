@@ -296,6 +296,19 @@ export async function POST(request: Request) {
 `initServer` takes `debug: true` too, and then logs each request's visit (or
 why there was none), each flush's result and the startup heartbeat's.
 
+With `deprecations: true`, the process's own `DeprecationWarning`s ride along
+as `deprecation` events — no visit required, a cron's warning has no session.
+Node's `code` (`DEP0025`) travels as the condemned API's id, each distinct
+warning is reported once per process, and `flush()` sends them with everything
+else. The process gets one `warning` listener however often `initServer` runs
+(hot reload); the latest instance with the option receives, until its
+`close()`. Where `process.on` does not exist (edge runtimes) the option does
+nothing.
+
+```ts
+const argos = initServer({ dsn: process.env.ARGOS_DSN, deprecations: true });
+```
+
 ### Agents half: `@argos/browser/agents`
 
 For Node 20+ (global `fetch`), and nothing in it reaches the browser bundle. It
