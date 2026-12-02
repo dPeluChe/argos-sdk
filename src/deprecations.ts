@@ -33,26 +33,33 @@ export function matchPattern(text: string, extra: readonly string[] = []): strin
   return extra.find((pattern) => pattern && lower.includes(pattern.toLowerCase()));
 }
 
-/** Delivered signatures for this tab session; a condemned CDN warns on every page load. */
+/** Delivered signatures for this tab session; a condemned CDN warns on every page load.
+ *  Read from storage on every check: a second live instance (ESM + CJS, double init)
+ *  shares the list instead of re-reporting from a stale copy. */
 class Throttle {
-  private seen: string[] = [];
+  private memory: string[] = [];
 
-  constructor(private readonly store: KeyValueStore) {
+  constructor(private readonly store: KeyValueStore) {}
+
+  private read(): string[] {
     try {
-      const stored: unknown = JSON.parse(store.get(SEEN_KEY) ?? '[]');
-      if (Array.isArray(stored)) this.seen = stored.filter((item) => typeof item === 'string');
+      const raw = this.store.get(SEEN_KEY);
+      if (raw === null) return this.memory;
+      const stored: unknown = JSON.parse(raw);
+      return Array.isArray(stored) ? stored.filter((item) => typeof item === 'string') : [];
     } catch {
       // A corrupted list only costs a repeat report.
+      return this.memory;
     }
   }
 
   has(signature: string): boolean {
-    return this.seen.includes(signature);
+    return this.read().includes(signature);
   }
 
   add(signature: string): void {
-    this.seen = [...this.seen, signature].slice(-SEEN_MAX);
-    this.store.set(SEEN_KEY, JSON.stringify(this.seen));
+    this.memory = [...this.read(), signature].slice(-SEEN_MAX);
+    this.store.set(SEEN_KEY, JSON.stringify(this.memory));
   }
 }
 
@@ -143,7 +150,8 @@ export class DeprecationCollector {
             url: pageUrl(url),
           };
           if (body.id) props.feature = body.id;
-          if (body.sourceFile) props.source_file = body.sourceFile;
+          const source = pageUrl(body.sourceFile ?? undefined);
+          if (body.sourceFile && source) props.source_file = source;
           if (typeof body.lineNumber === 'number') props.line = body.lineNumber;
           const removal = removalDate(body.anticipatedRemoval);
           if (removal) props.anticipate_removal = removal;
@@ -176,7 +184,7 @@ export class DeprecationCollector {
 // Query and fragment dropped like every URL this SDK sends: they carry tokens.
 function pageUrl(url?: string): string | undefined {
   try {
-    return originAndPath(new URL(url || globalThis.location.href));
+    return originAndPath(new URL(url || globalThis.location.href, globalThis.location.href));
   } catch {
     return undefined;
   }

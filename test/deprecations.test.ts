@@ -95,6 +95,23 @@ describe('the console capturer', () => {
     quiet.mockRestore();
   });
 
+  it('reports once when two live collectors wrap the console', () => {
+    const quiet = silenceConsole();
+    const first = vi.fn<(props: Props) => boolean>(() => true);
+    const second = vi.fn<(props: Props) => boolean>(() => true);
+    const a = new DeprecationCollector(first);
+    const b = new DeprecationCollector(second);
+    a.start();
+    b.start();
+
+    console.warn('Google Maps: DrawingManager is deprecated and will be removed.');
+
+    expect(first.mock.calls.length + second.mock.calls.length).toBe(1);
+    b.stop();
+    a.stop();
+    quiet.mockRestore();
+  });
+
   it('reports again in a fresh tab session', () => {
     const quiet = silenceConsole();
     const emit = vi.fn<(props: Props) => boolean>(() => true);
@@ -158,7 +175,7 @@ describe('the ReportingObserver capturer', () => {
         body: {
           id: 'FencedFrame',
           message: 'Fenced Frame API is deprecated and scheduled for removal.',
-          sourceFile: 'https://app.example.com/bundle.js',
+          sourceFile: 'https://cdn.example.com/bundle.js?v=abc&sig=secret',
           lineNumber: 12,
           anticipatedRemoval: '2027-03-01T00:00:00.000Z',
         },
@@ -173,7 +190,7 @@ describe('the ReportingObserver capturer', () => {
       origin: 'reporting-observer',
       url: 'https://app.example.com/map',
       feature: 'FencedFrame',
-      source_file: 'https://app.example.com/bundle.js',
+      source_file: 'https://cdn.example.com/bundle.js',
       line: 12,
       anticipate_removal: '2027-03-01',
     });
