@@ -4,6 +4,13 @@ import { newSpanId, uuidv4 } from '../ids.js';
 import { sendHeartbeat } from '../heartbeat.js';
 import { deliver } from '../transport.js';
 import type { ArgosEvent, InitOptions, Props } from '../types.js';
+import {
+  markLog,
+  markTransaction,
+  matchesProbe,
+  type ProbeLog,
+  type ProbeTransaction,
+} from './probes.js';
 import { spineFrom, type HeaderSource, type Spine } from './spine.js';
 
 export { spineFrom, parseBaggage, type Spine, type HeaderSource } from './spine.js';
@@ -34,7 +41,7 @@ type NodeWarning = Error & { code?: string };
 interface WarningState {
   listening: boolean;
   seen: Set<string>;
-  report?: (warning: NodeWarning) => void;
+  report?: ((warning: NodeWarning) => void) | undefined;
 }
 
 // One process listener however often initServer runs (hot reload); the latest
@@ -63,8 +70,9 @@ export class ArgosServer {
   private readonly environment: string;
   private readonly release: string | undefined;
   private readonly log: Log | undefined;
+  private readonly probes: readonly string[];
   private pending: ArgosEvent[] = [];
-  private beatTimer?: ReturnType<typeof setTimeout>;
+  private beatTimer?: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
   private ownsBeat = false;
   private declaredIntervalSeconds?: number;
@@ -75,6 +83,7 @@ export class ArgosServer {
     this.log?.(`init ${this.endpoint.baseUrl} project ${this.endpoint.projectId}`);
     this.environment = options.environment ?? 'production';
     this.release = options.release;
+    this.probes = options.probes ?? [];
     if (options.heartbeat !== false && !beat.running) {
       beat.running = true;
       this.ownsBeat = true;
@@ -193,6 +202,22 @@ export class ArgosServer {
     );
     return spine ? new Visit(this, spine) : undefined;
   }
+
+  /** Whether a request path (query ignored) is one of the `probes` globs. */
+  isProbe(path: string): boolean {
+    return matchesProbe(this.probes, path);
+  }
+
+  /**
+   * For Sentry's `beforeSendTransaction`: a transaction for a `probes` path gets
+   * `argos.probe`, as a tag and on the trace data, so ingest files it as a
+   * healthcheck. It is still sent. Bound, so it can be passed as it is.
+   */
+  readonly markProbe = <E extends ProbeTransaction & object>(event: E): E =>
+    markTransaction(this.probes, event);
+
+  /** For Sentry's `beforeSendLog`: a log whose `url.path` attribute is a probe gets `argos.probe`. */
+  readonly markProbeLog = <L extends ProbeLog & object>(log: L): L => markLog(this.probes, log);
 
   /** @internal — a Visit hands its finished events here. */
   accept(event: ArgosEvent): void {

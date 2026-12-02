@@ -155,6 +155,12 @@ export interface InitOptions {
    */
   heartbeatInterval?: number | false;
   /**
+   * Server only: path globs of the app's health endpoints (`/healthz`, `/ready*`).
+   * `*` spans slashes and the query is ignored, like ingest's `probe_paths`.
+   * Marks, never drops: see `ArgosServer.markProbe`.
+   */
+  probes?: string[];
+  /**
    * Stamp pageviews with `visitor_id`, a random id kept in `localStorage` that
    * recognises a returning browser. On by default; `false` neither creates nor
    * sends it. Never sent when consent is missing or storage is unavailable.

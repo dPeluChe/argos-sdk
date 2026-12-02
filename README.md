@@ -309,6 +309,53 @@ nothing.
 const argos = initServer({ dsn: process.env.ARGOS_DSN, deprecations: true });
 ```
 
+### Healthchecks
+
+A liveness probe (Docker's `curl`, `kube-probe`, a load balancer) is a request
+Argos files apart from traffic: hidden from the request and log reads by
+default, never dropped. Argos detects the common ones itself; the SDK declares
+the rest with the attribute `argos.probe`, and Argos records whether the SDK,
+its own detection, or both recognised it.
+
+`initServer({ probes: ['/healthz', '/ready*'] })` takes the same path globs as
+the project's `probe_paths` (a whole-path match, `*` spans slashes, the query is
+ignored). Requests are sent by Sentry, not by this SDK, so the marks go in
+Sentry's hooks:
+
+```ts
+const argos = initServer({ dsn: process.env.ARGOS_DSN, probes: ['/healthz'] });
+
+Sentry.init({
+  dsn: process.env.ARGOS_DSN,
+  beforeSendTransaction: argos.markProbe, // tag and trace data `argos.probe`
+  beforeSendLog: argos.markProbeLog, // logs whose `url.path` attribute matches
+});
+```
+
+`argos.isProbe(path)` answers the same question for your own code. A log is
+marked only when it carries `url.path`; add it where you log the request.
+
+Other SDKs set the attribute themselves. With sentry-python, tag the
+healthcheck's transaction and mark its log line:
+
+```python
+import sentry_sdk
+
+def healthz(request):  # inside the view or handler
+    sentry_sdk.set_tag("argos.probe", "true")
+    ...
+
+def before_send_log(log, hint):
+    if "/healthz" in str(log.get("body", "")):
+        log["attributes"] = {**log.get("attributes", {}), "argos.probe": True}
+    return log
+
+sentry_sdk.init(dsn=os.environ["ARGOS_DSN"], before_send_log=before_send_log)
+```
+
+With OTLP, set the attribute `argos.probe` to `true` on the request span or the
+log record.
+
 ### Agents half: `@argos/browser/agents`
 
 For Node 20+ (global `fetch`), and nothing in it reaches the browser bundle. It
