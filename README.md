@@ -423,6 +423,7 @@ The wire contract is in [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md#agent-teleme
 | `autoClicks`      | `false`      | Track elements marked `data-argos-event` — see below         |
 | `autoOutbound`    | `false`      | `outbound_click` on links to another host — see below        |
 | `autoDownloads`   | `false`      | `true` or a list of extensions: `file_download` — see below  |
+| `deprecations`    | `false`      | Report warnings about APIs on their way out — see below      |
 | `requireConsent`  | `false`      | See "Consent" above                                          |
 | `debug`           | `false`      | Log what the SDK does to the console — see below             |
 | `heartbeat`       | `true`       | One startup heartbeat — see "Startup heartbeat"              |
@@ -619,6 +620,52 @@ export default function NotFound() {
 
 In React Router or Vue Router, call it from the catch-all route's component on
 mount. All three events wait for consent like any other.
+
+### Deprecations, while there is still time
+
+```ts
+init({ dsn, deprecations: true });
+```
+
+A deprecation warning is the inverse of an error: it does not matter that it
+keeps happening, it matters to see it weeks before the removal breaks the app.
+The warning usually sits in the browser console for months while nobody is
+watching. This option reports it to Argos, where it lands in the deprecations
+registry with a planning lifecycle.
+
+Two capturers, one per kind of warning:
+
+- **`ReportingObserver`** sees what the browser engine deprecates — the only
+  channel those warnings exist in, and the one that carries the removal date
+  when Chrome has announced one.
+- **the `console.warn` wrapper** sees what libraries emit: a CDN script has no
+  other way to report its own deprecation.
+
+Both are on with `deprecations: true`; either can be turned off, and extra
+phrases can join the built-in net:
+
+```ts
+init({
+  dsn,
+  deprecations: { patterns: ['retiredversion'], observer: true, console: true },
+});
+```
+
+The built-in net is the server's: `deprecat` and `no longer supported` anywhere,
+`will be removed`, `sunset` and `obsolete` only with a subject word (api,
+method, feature, option, version…) in the same sentence, so "Your account will
+be removed" is not a deprecation. An extra pattern is a plain case-insensitive
+substring with no such rule.
+
+A warning is reported **once per tab session** — a condemned CDN warns on every
+page load, and the registry groups by message anyway. Captured warnings pass
+through the same consent gate as every event: while consent is pending nothing
+is sent or stored, and the same warning is reported once consent is granted.
+The console itself stays exactly as it was: the capture is a side effect, never
+a replacement.
+
+Firefox reports nothing (no `ReportingObserver`, and its engine's messages
+never pass through the JavaScript console) — a declared gap, not a hidden one.
 
 ### Web vitals
 

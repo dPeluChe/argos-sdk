@@ -1,20 +1,15 @@
 /** Event properties. Serialized to JSONB server-side, so anything JSON-safe goes. */
 export type Props = Record<string, unknown>;
 
-/** One product event, exactly as the workspace's `docs/INGEST_API.md` defines it. */
-export interface ArgosEvent {
+/** What every event carries, whichever kind it is. */
+interface EventBase {
   event_id: string;
   event_time: string;
-  kind: 'product';
   name: string;
-  session_id: string;
-  anon_id: string;
   user_id?: string;
   /** The tenant this event happened in. Stamped from the sticky value set by
    *  `account()`, absent when nothing set one. */
   account_id?: string;
-  trace_id: string;
-  span_id: string;
   release?: string;
   environment?: string;
   /** Where the event was produced. The wire takes any string; these are the
@@ -22,6 +17,30 @@ export interface ArgosEvent {
   platform: 'browser' | 'server';
   props?: Props;
 }
+
+/** One product event, exactly as the workspace's `docs/INGEST_API.md` defines
+ *  it. The correlation spine is mandatory: it cannot be reconstructed once
+ *  the event is stored. */
+export interface ProductEvent extends EventBase {
+  kind: 'product';
+  session_id: string;
+  anon_id: string;
+  trace_id: string;
+  span_id: string;
+}
+
+/** A warning about an API on its way out. The spine is optional for this
+ *  kind — a cron's warning has no visit behind it — and a browser warning
+ *  carries one, which is what answers who the removal will hit. */
+export interface DeprecationEvent extends EventBase {
+  kind: 'deprecation';
+  session_id?: string;
+  anon_id?: string;
+  trace_id?: string;
+  span_id?: string;
+}
+
+export type ArgosEvent = ProductEvent | DeprecationEvent;
 
 export interface EventBatch {
   sent_at: string;
@@ -47,6 +66,16 @@ export interface AutoPageviewOptions {
    * The first load, a bfcache restore and a prerender activation never wait.
    */
   settleMs?: number;
+}
+
+/** Fine-tuning for `deprecations`. Both capturers are on unless turned off. */
+export interface DeprecationOptions {
+  /** Extra phrases, matched case-insensitively as substrings of a console warning. */
+  patterns?: string[];
+  /** Watch the engine's own reports (`ReportingObserver`). On by default. */
+  observer?: boolean;
+  /** Watch `console.warn`, where libraries report. On by default. */
+  console?: boolean;
 }
 
 export interface InitOptions {
@@ -95,6 +124,11 @@ export interface InitOptions {
    * `true` uses Plausible's extension list; an array replaces it. Off by default.
    */
   autoDownloads?: boolean | string[];
+  /**
+   * Report warnings about APIs on their way out as `deprecation` events: a
+   * library's `console.warn` and the browser's `ReportingObserver`. Off by default.
+   */
+  deprecations?: boolean | DeprecationOptions;
   /**
    * Store nothing and send nothing until `grantConsent()` is called.
    *
