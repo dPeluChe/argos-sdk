@@ -2,6 +2,7 @@
 import type * as Sentry from '@sentry/browser';
 import type * as SentryNode from '@sentry/node';
 import { argosBeforeSend, correlate, init } from '../../src/index.js';
+import { initServer } from '../../src/server/index.js';
 
 export const browser: Sentry.BrowserOptions = { beforeSend: argosBeforeSend };
 
@@ -44,3 +45,10 @@ export function direct(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
 
 // @ts-expect-error tags are a map; the constraint must still reject a wrong shape.
 export const rejected = argosBeforeSend({ tags: 'release-1.0' });
+
+const argos = initServer({ dsn: 'https://a1b2c3@ingest.invalid/42', probes: ['/healthz'] });
+
+export const probes: SentryNode.NodeOptions = {
+  beforeSendTransaction: argos.markProbe,
+  beforeSendLog: argos.markProbeLog,
+};

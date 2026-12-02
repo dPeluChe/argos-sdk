@@ -17,7 +17,7 @@ export interface HeartbeatPayload {
   /** Server only: the cadence this sender promises, in seconds. Ingest turns a
    *  declared cadence into the check-in of a keepalive monitor; a beat without
    *  one only proves an install. */
-  interval_seconds?: number;
+  interval_seconds?: number | undefined;
   sdk: SdkInfo;
   sentry: SdkInfo | null;
 }
