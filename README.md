@@ -1098,7 +1098,7 @@ routes skipped, named by the matched route). Verified with `sentry` and
 `sentry-tower` 0.49.5, `axum` 0.7.9 and `tokio` 1.54.
 
 ```bash
-cargo add sentry@0.49 --no-default-features --features backtrace,contexts,panic,debug-images,reqwest,rustls,tracing
+cargo add sentry@0.49 --no-default-features --features backtrace,contexts,panic,debug-images,reqwest,rustls,tracing,release-health
 cargo add sentry-tower@0.49 --features http
 cargo add percent-encoding tracing-subscriber
 ```
@@ -1135,6 +1135,8 @@ fn main() {
     let mut options = sentry::ClientOptions::new()
         .environment("production")
         .release(RELEASE)
+        // The start session is what shows a server that has not failed as installed.
+        .auto_session_tracking(true)
         .send_default_pii(false)
         // Argos keeps only http.server transactions as requests; keep probes out.
         .traces_sampler(|ctx| {
