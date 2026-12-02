@@ -28,6 +28,7 @@ src/
   links.ts        outbound_click and file_download readers for that listener
   context.ts      campaign parameters and the browser-only entry context
   vitals.ts       LCP, CLS, INP, FCP, TTFB on PerformanceObserver
+  deprecations.ts opt-in ReportingObserver and console.warn capture, the server's phrase net
   heartbeat.ts    startup heartbeat, Sentry detection, outdated-SDK notice
   sentry.ts       argosBeforeSend and correlate()
   debug.ts        the [argos] console logger

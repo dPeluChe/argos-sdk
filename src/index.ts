@@ -26,9 +26,12 @@ export type {
   ArgosEvent,
   AutoPageviewOptions,
   Correlation,
+  DeprecationEvent,
+  DeprecationOptions,
   EventBatch,
   IdentifyPayload,
   InitOptions,
+  ProductEvent,
   Props,
 } from './types.js';
 
