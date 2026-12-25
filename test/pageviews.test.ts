@@ -311,12 +311,15 @@ describe('PageviewTracker across the page lifecycle', () => {
   });
 
   it('drops a same-site referrer: a new tab of this app is not a source', () => {
-    vi.spyOn(document, 'referrer', 'get').mockReturnValue(`${location.origin}/settings`);
+    Object.defineProperty(document, 'referrer', {
+      configurable: true,
+      value: `${location.origin}/settings`,
+    });
     const { tracker, emitted } = newTracker();
     tracker.start();
     tracker.stop();
     expect(emitted[0]).not.toHaveProperty('referrer');
-    vi.restoreAllMocks();
+    Reflect.deleteProperty(document, 'referrer');
   });
 
   it('counts two pages that differ in a masked value, and masks where each came from', () => {
