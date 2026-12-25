@@ -2,7 +2,7 @@ import { browserProps, campaignProps } from './context.js';
 import { eventsUrl, identifyUrl, resolveEndpoint, type Endpoint } from './dsn.js';
 import { uuidv4 } from './ids.js';
 import { ClickTracker, markedClick, type ClickReader } from './clicks.js';
-import { linkReader, originAndPath } from './links.js';
+import { linkReader, originAndPath, withoutSecrets } from './links.js';
 import { EngagementTracker, type EngagementReport } from './engagement.js';
 import { claimPage, PageviewTracker } from './pageviews.js';
 import { Consent, type ConsentState } from './consent.js';
@@ -166,7 +166,7 @@ export class ArgosClient {
     const props: Props = { path: currentPath(path) };
     if (!claimPage(props.path as string)) return;
     const referrer = (globalThis.document as Document | undefined)?.referrer;
-    if (referrer) props.referrer = referrer;
+    if (referrer) props.referrer = withoutSecrets(referrer);
     this.emitPageview(props);
   }
 
@@ -391,7 +391,7 @@ export class ArgosClient {
 }
 
 function currentPath(path?: string): string {
-  return path ?? (globalThis.location as Location | undefined)?.pathname ?? '/';
+  return withoutSecrets(path ?? (globalThis.location as Location | undefined)?.pathname ?? '/');
 }
 
 function onPageHidden(handler: () => void): () => void {

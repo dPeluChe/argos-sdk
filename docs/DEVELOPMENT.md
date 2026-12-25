@@ -230,6 +230,10 @@ Sorting matters as much as the deny-list: `?a=1&b=2` and `?b=2&a=1` are the
 same page, and a router that rewrites the query in a different order must not
 look like a navigation.
 
+The value of a parameter named like a secret (`token`, `api_key`, `password`,
+`signature`…) becomes `[Filtered]`, in the path and in the referrer: a stored
+`/reset?token=…` is a working link. Ingest filters them too, for older SDKs.
+
 The hash is out by default — `#section` is an anchor, not a page — and
 `hashMode: true` puts it back for hash-based routers.
 

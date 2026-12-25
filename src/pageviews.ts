@@ -1,3 +1,4 @@
+import { withoutSecrets } from './links.js';
 import type { AutoPageviewOptions, Props } from './types.js';
 
 /** Campaign and click-id parameters: they change the URL without changing the page. */
@@ -33,7 +34,7 @@ export function pageKey(
     .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
   const search = kept.length > 0 ? `?${new URLSearchParams(kept).toString()}` : '';
   const hash = options.hashMode === true ? location.hash : '';
-  return `${location.pathname}${search}${hash}`;
+  return withoutSecrets(`${location.pathname}${search}${hash}`);
 }
 
 type HistoryMethod = 'pushState' | 'replaceState';
@@ -205,7 +206,9 @@ export class PageviewTracker {
     // `document.referrer` never changes on SPA navigation, and a same-site one
     // is a new tab of this app, not a source.
     if (previous === undefined) {
-      if (document?.referrer && !sameSite(document.referrer)) props.referrer = document.referrer;
+      if (document?.referrer && !sameSite(document.referrer)) {
+        props.referrer = withoutSecrets(document.referrer);
+      }
     } else if (previous !== key) {
       props.previous_path = previous;
     }

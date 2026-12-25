@@ -531,7 +531,9 @@ the page is hidden, on `flush()` and `close()`, and before any `track()` or
 
 A pageview is emitted only when the **page identity** changes. That identity is
 the pathname plus the query parameters that select content, sorted; `utm_*` and
-the usual click ids (`gclid`, `fbclid`, …) are dropped, and so is the hash.
+the usual click ids (`gclid`, `fbclid`, …) are dropped, and so is the hash. The
+value of a parameter named like a secret (`token`, `api_key`, `password`…) is sent
+as `[Filtered]`, there and in the referrer.
 A `replaceState` that only rewrites campaign parameters is therefore the same
 page, not a second pageview.
 
@@ -1497,7 +1499,9 @@ of the project that sends that release; it adds how to store them for one app.
 - **`--release` must equal the `release` passed to `Sentry.init` / the Argos
   SDK init**, character for character. Maps are stored per release; a
   mismatch means frames stay minified. Build both from the same variable.
-- `--api` (or `ARGOS_API_URL`) is required; there is no default host.
+- `--api` (or `ARGOS_API_URL`) is required; there is no default host. Plain
+  `http` is refused for a public host, since it would carry the token;
+  `ARGOS_ALLOW_HTTP=1` lifts that.
 - The project comes from `--project`, or from `--dsn` / `ARGOS_DSN`.
 - `--app` (or `ARGOS_APP`) is the slug of the app the maps belong to;
   `--component` and `ARGOS_COMPONENT` are aliases, and two that name different

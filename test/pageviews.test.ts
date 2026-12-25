@@ -33,6 +33,17 @@ describe('pageKey', () => {
     expect(key('', '#/orders', { hashMode: true })).toBe('/checkout#/orders');
   });
 
+  it('masks the value of a secret parameter, whatever the ignore list', () => {
+    expect(key('?token=8f3c&lang=es')).toBe('/checkout?lang=es&token=[Filtered]');
+    expect(key('?invite_token=a&API-KEY=b', '', { ignoreParams: [] })).toBe(
+      '/checkout?API-KEY=[Filtered]&invite_token=[Filtered]',
+    );
+    expect(key('', '#access_token=ey1.b2&state=x', { hashMode: true })).toBe(
+      '/checkout#access_token=[Filtered]&state=x',
+    );
+    expect(key('?q=token&tokens=812')).toBe('/checkout?q=token&tokens=812');
+  });
+
   it('replaces the built-in ignore list but never the utm_ prefix', () => {
     expect(key('?ref=a&mine=b&utm_id=c', '', { ignoreParams: ['mine'] })).toBe('/checkout?ref=a');
   });
