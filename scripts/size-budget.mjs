@@ -34,10 +34,11 @@ import { dirname, resolve } from 'node:path';
 // Outbound links, file downloads, notFound() and the click reader list: +2.5 KB raw / +0.8 KB gzip.
 // Opt-in deprecations capture (ReportingObserver, console.warn wrapper, the server's anchored
 // phrase net, the tab-session throttle): +4.7 KB raw / +1.4 KB gzip, paid even with the option off.
+// Secrets taken out of the URLs that are sent (nested links, login codes): +1.5 KB raw / +0.6 KB gzip.
 // Limits are the measured size plus about 2%.
 const BUDGETS = [
-  { entry: 'dist/index.js', maxRawBytes: 59_350, maxGzipBytes: 18_400 },
-  { entry: 'dist/index.cjs', maxRawBytes: 59_650, maxGzipBytes: 17_750 },
+  { entry: 'dist/index.js', maxRawBytes: 61_600, maxGzipBytes: 19_200 },
+  { entry: 'dist/index.cjs', maxRawBytes: 61_900, maxGzipBytes: 18_500 },
 ];
 
 const IMPORT = /from\s*['"](\.[^'"]+)['"]/g;

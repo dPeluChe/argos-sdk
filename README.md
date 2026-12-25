@@ -532,8 +532,9 @@ the page is hidden, on `flush()` and `close()`, and before any `track()` or
 A pageview is emitted only when the **page identity** changes. That identity is
 the pathname plus the query parameters that select content, sorted; `utm_*` and
 the usual click ids (`gclid`, `fbclid`, …) are dropped, and so is the hash. The
-value of a parameter named like a secret (`token`, `api_key`, `password`…) is sent
-as `[Filtered]`, there and in the referrer.
+value of a parameter named like a secret (`token`, `api_key`, `password`, the `code` of
+a login…) is sent as `[Filtered]`, there, in the referrer and in a link inside another
+(`?next=/invite?token=…`).
 A `replaceState` that only rewrites campaign parameters is therefore the same
 page, not a second pageview.
 

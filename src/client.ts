@@ -2,7 +2,7 @@ import { browserProps, campaignProps } from './context.js';
 import { eventsUrl, identifyUrl, resolveEndpoint, type Endpoint } from './dsn.js';
 import { uuidv4 } from './ids.js';
 import { ClickTracker, markedClick, type ClickReader } from './clicks.js';
-import { linkReader, originAndPath, withoutSecrets } from './links.js';
+import { linkReader, originAndPath } from './links.js';
 import { EngagementTracker, type EngagementReport } from './engagement.js';
 import { claimPage, PageviewTracker } from './pageviews.js';
 import { Consent, type ConsentState } from './consent.js';
@@ -10,6 +10,7 @@ import { DeprecationCollector } from './deprecations.js';
 import { sendHeartbeat } from './heartbeat.js';
 import { logger, type Log } from './debug.js';
 import { Outbox } from './outbox.js';
+import { withoutSecrets } from './secrets.js';
 import { Identity } from './session.js';
 import { createStore, type KeyValueStore } from './storage.js';
 import { baggage, newTrace, traceparent, type TraceHeaders } from './trace.js';
@@ -163,8 +164,9 @@ export class ArgosClient {
   /** Deduplicated against the last page reported, auto or manual. */
   pageview(path?: string): void {
     this.pageviews?.flush();
-    const props: Props = { path: currentPath(path) };
-    if (!claimPage(props.path as string)) return;
+    const page = currentPath(path);
+    if (!claimPage(page)) return;
+    const props: Props = { path: withoutSecrets(page) };
     const referrer = (globalThis.document as Document | undefined)?.referrer;
     if (referrer) props.referrer = withoutSecrets(referrer);
     this.emitPageview(props);
@@ -172,7 +174,7 @@ export class ArgosClient {
 
   /** For a framework's 404 page: the path that was not found, and who linked to it. */
   notFound(path?: string): void {
-    const props: Props = { path: currentPath(path) };
+    const props: Props = { path: withoutSecrets(currentPath(path)) };
     const referrer = (globalThis.document as Document | undefined)?.referrer;
     if (referrer) {
       try {
@@ -391,7 +393,7 @@ export class ArgosClient {
 }
 
 function currentPath(path?: string): string {
-  return withoutSecrets(path ?? (globalThis.location as Location | undefined)?.pathname ?? '/');
+  return path ?? (globalThis.location as Location | undefined)?.pathname ?? '/';
 }
 
 function onPageHidden(handler: () => void): () => void {

@@ -14,14 +14,6 @@ export function originAndPath(url: URL): string {
   return (url.origin + url.pathname).slice(0, MAX_URL);
 }
 
-const SECRET_PARAM =
-  /([?&#;][^=&#;]*(?:token|secret|passw(?:or)?d|api[-_]?key|jwt|signature|credential)=)[^&#;]+/gi;
-
-/** A URL without the values of its secret-looking parameters: a reset link opens an account. */
-export function withoutSecrets(url: string): string {
-  return url.replace(SECRET_PARAM, '$1[Filtered]');
-}
-
 /**
  * Reports `outbound_click` or `file_download` for the link around the click,
  * or undefined when neither option is on. A file on another host is a

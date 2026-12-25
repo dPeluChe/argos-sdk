@@ -1,4 +1,4 @@
-import { withoutSecrets } from './links.js';
+import { withoutSecrets } from './secrets.js';
 import type { AutoPageviewOptions, Props } from './types.js';
 
 /** Campaign and click-id parameters: they change the URL without changing the page. */
@@ -28,13 +28,21 @@ export function pageKey(
   location: Pick<Location, 'pathname' | 'search' | 'hash'>,
   options: AutoPageviewOptions = {},
 ): string {
+  return withoutSecrets(rawKey(location, options));
+}
+
+/** Tells two pages apart by what `pageKey` masks: never sent. */
+function rawKey(
+  location: Pick<Location, 'pathname' | 'search' | 'hash'>,
+  options: AutoPageviewOptions,
+): string {
   const ignored = options.ignoreParams ?? DEFAULT_IGNORED_PARAMS;
   const kept = [...new URLSearchParams(location.search).entries()]
     .filter(([name]) => !isIgnored(name, ignored))
     .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
   const search = kept.length > 0 ? `?${new URLSearchParams(kept).toString()}` : '';
   const hash = options.hashMode === true ? location.hash : '';
-  return withoutSecrets(`${location.pathname}${search}${hash}`);
+  return `${location.pathname}${search}${hash}`;
 }
 
 type HistoryMethod = 'pushState' | 'replaceState';
@@ -195,13 +203,13 @@ export class PageviewTracker {
     this.cancel();
     const location = globalThis.location as Location | undefined;
     if (!location) return;
-    const key = pageKey(location, this.options);
+    const key = rawKey(location, this.options);
     const previous = lastPage();
     if (force) forgetPages();
     if (!claimPage(key)) return;
 
     const document = globalThis.document as Document | undefined;
-    const props: Props = { path: key };
+    const props: Props = { path: withoutSecrets(key) };
     if (document?.title) props.title = document.title;
     // `document.referrer` never changes on SPA navigation, and a same-site one
     // is a new tab of this app, not a source.
@@ -210,7 +218,7 @@ export class PageviewTracker {
         props.referrer = withoutSecrets(document.referrer);
       }
     } else if (previous !== key) {
-      props.previous_path = previous;
+      props.previous_path = withoutSecrets(previous);
     }
     this.emit(props);
   }

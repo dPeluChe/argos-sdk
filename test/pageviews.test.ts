@@ -318,4 +318,23 @@ describe('PageviewTracker across the page lifecycle', () => {
     expect(emitted[0]).not.toHaveProperty('referrer');
     vi.restoreAllMocks();
   });
+
+  it('counts two pages that differ in a masked value, and masks where each came from', () => {
+    vi.spyOn(document, 'referrer', 'get').mockReturnValue(
+      'https://ana:x@mail.test/?u=%2Fr%3Ftoken%3D8f3c',
+    );
+    const { tracker, emitted } = newTracker();
+    tracker.start();
+    globalThis.history.pushState({}, '', '/swap?token=BTC');
+    globalThis.history.pushState({}, '', '/swap?token=ETH');
+    tracker.stop();
+    expect(emitted[0]?.referrer).toBe(
+      'https://ana:[Filtered]@mail.test/?u=%2Fr%3Ftoken%3D[Filtered]',
+    );
+    expect(emitted.slice(1)).toMatchObject([
+      { path: '/swap?token=[Filtered]', previous_path: '/' },
+      { path: '/swap?token=[Filtered]', previous_path: '/swap?token=[Filtered]' },
+    ]);
+    vi.restoreAllMocks();
+  });
 });

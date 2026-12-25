@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { close, grantConsent, init, notFound, type InitOptions } from '../src/index.js';
+import { close, grantConsent, init, notFound, pageview, type InitOptions } from '../src/index.js';
 import type { ArgosEvent, EventBatch } from '../src/types.js';
 
 const DSN = 'https://a1b2c3@ingest.argos.dev/42';
@@ -167,6 +167,19 @@ describe('both readers next to data-argos-event', () => {
     await client?.flush();
 
     expect(sent().map(([name]) => name)).toEqual(['partner_clicked', 'outbound_click']);
+  });
+});
+
+describe('a path passed by hand', () => {
+  it('is masked too', async () => {
+    const client = init({ dsn: DSN, heartbeat: false });
+    pageview('/reset?token=8f3c');
+    notFound('/invite?token=8f3c');
+    await client?.flush();
+    expect(sent()).toMatchObject([
+      ['pageview', { path: '/reset?token=[Filtered]' }],
+      ['not_found', { path: '/invite?token=[Filtered]' }],
+    ]);
   });
 });
 
