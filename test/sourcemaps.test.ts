@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -203,6 +203,66 @@ describe('collect', () => {
       ['c.mjs', 'source'],
       ['orphan.js.map', 'source_map'],
     ]);
+  });
+});
+
+describe('collect with sourceMappingURL links', () => {
+  const names = async (includeSources = false) =>
+    (await collect([join(root, 'd')], includeSources)).map((f) => f.name);
+
+  it('names a map after the bundle that links to it, as Turbopack needs', async () => {
+    await put('d/chunks/31dje-j4ldh2i.js', 'code()\n\n//# sourceMappingURL=3j40hlnxz2j7q.js.map');
+    await put('d/chunks/3j40hlnxz2j7q.js.map');
+    await put('d/chunks/styles.css.map');
+    await put('d/chunks/empty.js', '');
+    expect(await names()).toEqual(['chunks/31dje-j4ldh2i.js.map', 'chunks/styles.css.map']);
+    expect(await names(true)).toEqual([
+      'chunks/31dje-j4ldh2i.js.map',
+      'chunks/31dje-j4ldh2i.js',
+      'chunks/styles.css.map',
+    ]);
+  });
+
+  it('follows a link into another folder, and only the last one in the file', async () => {
+    const text =
+      'a="//# sourceMappingURL=wrong.map";\n//# sourceMappingURL=../maps/my%20app.map?v=1\n';
+    await put('d/js/app.js', 'x'.repeat(10_000) + text);
+    await put('d/maps/my app.map');
+    expect(await names()).toEqual(['js/app.js.map']);
+  });
+
+  it('keeps a map named after its bundle when the comment names another one', async () => {
+    await put('d/index.cjs', '//# sourceMappingURL=index.js.map');
+    await put('d/index.cjs.map');
+    await put('d/index.js', '//# sourceMappingURL=index.js.map');
+    await put('d/index.js.map');
+    expect(await names()).toEqual(['index.cjs.map', 'index.js.map']);
+  });
+
+  it('does not stop at a bundle it cannot read', async () => {
+    await put('d/locked.js', '//# sourceMappingURL=other.js.map');
+    await chmod(join(root, 'd/locked.js'), 0o000);
+    await put('d/other.js.map');
+    expect(await names()).toHaveLength(1);
+  });
+
+  it('uploads a map once for each bundle that links to it', async () => {
+    await put('d/a.js', '//# sourceMappingURL=shared.map');
+    await put('d/b.js', '//# sourceMappingURL=shared.map');
+    await put('d/shared.map');
+    expect(await names()).toEqual(['a.js.map', 'b.js.map']);
+  });
+
+  it.each([
+    'data:application/json;base64,e30=',
+    'https://cdn.test/app.js.map',
+    '/maps/app.js.map',
+    'gone.js.map',
+    '%E0%A4%A',
+  ])('keeps the name of the map when the link is %s', async (link) => {
+    await put('d/app.js', `//# sourceMappingURL=${link}`);
+    await put('d/app.js.map');
+    expect(await names()).toEqual(['app.js.map']);
   });
 });
 

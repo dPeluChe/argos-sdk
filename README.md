@@ -1508,7 +1508,11 @@ of the project that sends that release; it adds how to store them for one app.
   `component` upload parameter; an older one ignores it.
 - Files are named by their path relative to each directory given, with
   forward slashes: `dist/assets/app.js.map` passed as `dist` becomes
-  `assets/app.js.map`. `node_modules` is skipped.
+  `assets/app.js.map`. `node_modules` is skipped. A map that a bundle links to
+  under another name takes the bundle's name, because that is the one a stack
+  frame carries: Next.js with Turbopack writes `31dje-j4ldh2i.js` next to
+  `3j40hlnxz2j7q.js.map`. So run it before anything strips the
+  `sourceMappingURL` comments.
 - `--include-sources` also uploads the `.js`/`.mjs`/`.cjs` file next to each
   map, for maps built without `sourcesContent`.
 - `--dry-run` lists what would be sent and needs no token.
