@@ -76,6 +76,24 @@ export interface UploadFile {
 
 export class UsageError extends Error {}
 
+/** Plain http to a host that is not loopback, private or a bare container name. */
+function sendsInTheClear(api: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(api);
+  } catch {
+    throw new UsageError('--api (or ARGOS_API_URL) must be a URL, e.g. https://argos.example.com');
+  }
+  const host = url.hostname;
+  return (
+    url.protocol === 'http:' &&
+    /[.:]/.test(host) &&
+    !/^(127|10|192\.168|172\.(1[6-9]|2\d|3[01]))(\.\d+)+$/.test(host) &&
+    !/^\[(::1\]|f[cd][0-9a-f]{2}:)/.test(host) &&
+    !/\.(localhost|local|internal|lan|test|home\.arpa)$/.test(host)
+  );
+}
+
 export function resolveConfig(argv: string[], env: Record<string, string | undefined>): Config {
   let parsed;
   try {
@@ -106,6 +124,11 @@ export function resolveConfig(argv: string[], env: Record<string, string | undef
   if (!release) throw new UsageError('--release (or ARGOS_RELEASE) is required');
   const api = (values.api ?? env.ARGOS_API_URL)?.replace(/\/+$/, '');
   if (!api) throw new UsageError('--api (or ARGOS_API_URL) is required');
+  if (sendsInTheClear(api) && env.ARGOS_ALLOW_HTTP !== '1') {
+    throw new UsageError(
+      '--api sends the upload token over plain http to a public host. Use https, or set ARGOS_ALLOW_HTTP=1 if that network is yours',
+    );
+  }
 
   let project = values.project;
   if (!project) {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { pageKey, PageviewTracker } from '../src/pageviews.js';
+import { claimPage, pageKey, PageviewTracker } from '../src/pageviews.js';
 import type { Props } from '../src/types.js';
 
 const originalPushState = globalThis.history.pushState;
@@ -31,6 +31,17 @@ describe('pageKey', () => {
   it('ignores the hash unless hashMode is on', () => {
     expect(key('', '#/orders')).toBe('/checkout');
     expect(key('', '#/orders', { hashMode: true })).toBe('/checkout#/orders');
+  });
+
+  it('masks the value of a secret parameter, whatever the ignore list', () => {
+    expect(key('?token=8f3c&lang=es')).toBe('/checkout?lang=es&token=[Filtered]');
+    expect(key('?invite_token=a&API-KEY=b', '', { ignoreParams: [] })).toBe(
+      '/checkout?API-KEY=[Filtered]&invite_token=[Filtered]',
+    );
+    expect(key('', '#access_token=ey1.b2&state=x', { hashMode: true })).toBe(
+      '/checkout#access_token=[Filtered]&state=x',
+    );
+    expect(key('?q=token&tokens=812')).toBe('/checkout?q=token&tokens=812');
   });
 
   it('replaces the built-in ignore list but never the utm_ prefix', () => {
@@ -300,11 +311,43 @@ describe('PageviewTracker across the page lifecycle', () => {
   });
 
   it('drops a same-site referrer: a new tab of this app is not a source', () => {
-    vi.spyOn(document, 'referrer', 'get').mockReturnValue(`${location.origin}/settings`);
+    Object.defineProperty(document, 'referrer', {
+      configurable: true,
+      value: `${location.origin}/settings`,
+    });
     const { tracker, emitted } = newTracker();
     tracker.start();
     tracker.stop();
     expect(emitted[0]).not.toHaveProperty('referrer');
-    vi.restoreAllMocks();
+    Reflect.deleteProperty(document, 'referrer');
+  });
+
+  it('counts two pages that differ in a masked value, and masks where each came from', () => {
+    Object.defineProperty(document, 'referrer', {
+      configurable: true,
+      value: 'https://ana:x@mail.test/?u=%2Fr%3Ftoken%3D8f3c',
+    });
+    const { tracker, emitted } = newTracker();
+    tracker.start();
+    globalThis.history.pushState({}, '', '/swap?token=BTC');
+    globalThis.history.pushState({}, '', '/swap?token=ETH');
+    tracker.stop();
+    expect(emitted[0]?.referrer).toBe(
+      'https://ana:[Filtered]@mail.test/?u=%2Fr%3Ftoken%3D[Filtered]',
+    );
+    expect(emitted.slice(1)).toMatchObject([
+      { path: '/swap?token=[Filtered]', previous_path: '/' },
+      { path: '/swap?token=[Filtered]', previous_path: '/swap?token=[Filtered]' },
+    ]);
+    Reflect.deleteProperty(document, 'referrer');
+  });
+
+  it('counts one view when a masked page is also reported by hand', () => {
+    const { tracker, emitted } = newTracker();
+    tracker.start();
+    globalThis.history.pushState({}, '', '/swap?token=8f3c');
+    tracker.stop();
+    expect(emitted).toHaveLength(2);
+    expect(claimPage(pageKey(location))).toBe(false);
   });
 });

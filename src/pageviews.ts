@@ -1,3 +1,4 @@
+import { withoutSecrets } from './secrets.js';
 import type { AutoPageviewOptions, Props } from './types.js';
 
 /** Campaign and click-id parameters: they change the URL without changing the page. */
@@ -26,6 +27,14 @@ function isIgnored(name: string, ignored: string[]): boolean {
 export function pageKey(
   location: Pick<Location, 'pathname' | 'search' | 'hash'>,
   options: AutoPageviewOptions = {},
+): string {
+  return withoutSecrets(rawKey(location, options));
+}
+
+/** Tells two pages apart by what `pageKey` masks: never sent. */
+function rawKey(
+  location: Pick<Location, 'pathname' | 'search' | 'hash'>,
+  options: AutoPageviewOptions,
 ): string {
   const ignored = options.ignoreParams ?? DEFAULT_IGNORED_PARAMS;
   const kept = [...new URLSearchParams(location.search).entries()]
@@ -86,9 +95,9 @@ function patchHistory(onNavigate: () => void): () => void {
 // Module state, not tracker state: init() re-runs under StrictMode and HMR. See docs/DEVELOPMENT.md.
 let lastKey: string | undefined;
 
-/** False when `key` is the page already reported; records it otherwise. */
+/** False when `key` is the page already reported, as it is or as `pageKey` masks it; records it otherwise. */
 export function claimPage(key: string): boolean {
-  if (key === lastKey) return false;
+  if (key === lastKey || (lastKey !== undefined && key === withoutSecrets(lastKey))) return false;
   lastKey = key;
   return true;
 }
@@ -194,20 +203,22 @@ export class PageviewTracker {
     this.cancel();
     const location = globalThis.location as Location | undefined;
     if (!location) return;
-    const key = pageKey(location, this.options);
+    const key = rawKey(location, this.options);
     const previous = lastPage();
     if (force) forgetPages();
     if (!claimPage(key)) return;
 
     const document = globalThis.document as Document | undefined;
-    const props: Props = { path: key };
+    const props: Props = { path: withoutSecrets(key) };
     if (document?.title) props.title = document.title;
     // `document.referrer` never changes on SPA navigation, and a same-site one
     // is a new tab of this app, not a source.
     if (previous === undefined) {
-      if (document?.referrer && !sameSite(document.referrer)) props.referrer = document.referrer;
+      if (document?.referrer && !sameSite(document.referrer)) {
+        props.referrer = withoutSecrets(document.referrer);
+      }
     } else if (previous !== key) {
-      props.previous_path = previous;
+      props.previous_path = withoutSecrets(previous);
     }
     this.emit(props);
   }

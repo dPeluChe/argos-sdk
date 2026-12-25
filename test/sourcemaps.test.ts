@@ -102,6 +102,24 @@ describe('resolveConfig', () => {
     });
   });
 
+  it('refuses to send the token over plain http to a public host', () => {
+    const upload = (api: string, env = {}) =>
+      resolveConfig(['upload', '--release', 'r', '--project', '1', 'd'], {
+        ...BASE_ENV,
+        ARGOS_API_URL: api,
+        ...env,
+      }).api;
+    expect(() => upload('http://argos.example.com')).toThrow(/plain http/);
+    expect(() => upload('http://203.0.113.9:8000')).toThrow(/plain http/);
+    expect(() => upload('argos.example.com')).toThrow(/must be a URL/);
+    for (const api of ['http://localhost:8000', 'http://10.0.0.5', 'http://argos-backend:8000']) {
+      expect(upload(api)).toBe(api);
+    }
+    expect(upload('http://argos.example.com', { ARGOS_ALLOW_HTTP: '1' })).toBe(
+      'http://argos.example.com',
+    );
+  });
+
   it('falls back to env, reading the project from the DSN', () => {
     const config = resolveConfig(['upload', 'a', 'b'], {
       ...BASE_ENV,
