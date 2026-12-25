@@ -8,8 +8,10 @@ const LOGIN_CODE =
 const NOT_A_SECRET = /^(?:\d{0,3}|true|false|null|none|undefined|expired|\[filtered\])$/i;
 
 const PARAM = /([?&#;])([^?&#;=]*)=([^?&#;]*)/g;
-const PASSWORD = /(:\/\/[^/?#\s:@]*:)[^/?#\s]*@/g;
+const PASSWORD = /(:\/\/[^/?#\s:@]*:)[^/?#&\s]*@/g;
 const MAX_NESTING = 4;
+// The regexes below look for the end of the name, and would try from every digit of a long one.
+const MAX_NAME = 100;
 
 function decoded(text: string): string {
   try {
@@ -20,7 +22,7 @@ function decoded(text: string): string {
 }
 
 function isSecret(name: string, value: string): boolean {
-  const plain = decoded(name)
+  const plain = decoded(name.slice(-MAX_NAME))
     .replace(/[-_]/g, '')
     .replace(/[[\]\d.]+$/, '')
     .toLowerCase();

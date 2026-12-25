@@ -95,9 +95,9 @@ function patchHistory(onNavigate: () => void): () => void {
 // Module state, not tracker state: init() re-runs under StrictMode and HMR. See docs/DEVELOPMENT.md.
 let lastKey: string | undefined;
 
-/** False when `key` is the page already reported; records it otherwise. */
+/** False when `key` is the page already reported, as it is or as `pageKey` masks it; records it otherwise. */
 export function claimPage(key: string): boolean {
-  if (key === lastKey) return false;
+  if (key === lastKey || (lastKey !== undefined && key === withoutSecrets(lastKey))) return false;
   lastKey = key;
   return true;
 }

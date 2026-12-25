@@ -38,14 +38,15 @@ describe('withoutSecrets', () => {
     '/o?key=uploads/2026/a-very-long-name-of-a-photo-0001.png&q=token',
     '/a?next=%2Fpricing%3Futm_source%3Dx&bad=%zz&empty_token=',
     'https://a.test:8443/x@y',
+    '?u=https://x.test:80&email=a@b.test',
   ])('leaves %s', (url) => {
     expect(withoutSecrets(url)).toBe(url);
   });
 
   it('reads a long URL once, whatever it is made of', () => {
-    for (const unit of ['?', '?a=', '%25', '&token', '://a:', '?a=%3Fb%3D']) {
+    for (const unit of ['?', '?a=', '%25', '&token', '://a:', '?a=%3Fb%3D', '1', '[1.', 'a-_']) {
       const start = performance.now();
-      withoutSecrets(unit.repeat(200_000 / unit.length));
+      withoutSecrets(`/x?${unit.repeat(200_000 / unit.length)}a=x`);
       expect(performance.now() - start, unit).toBeLessThan(1000);
     }
   });

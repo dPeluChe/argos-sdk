@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { pageKey, PageviewTracker } from '../src/pageviews.js';
+import { claimPage, pageKey, PageviewTracker } from '../src/pageviews.js';
 import type { Props } from '../src/types.js';
 
 const originalPushState = globalThis.history.pushState;
@@ -320,9 +320,10 @@ describe('PageviewTracker across the page lifecycle', () => {
   });
 
   it('counts two pages that differ in a masked value, and masks where each came from', () => {
-    vi.spyOn(document, 'referrer', 'get').mockReturnValue(
-      'https://ana:x@mail.test/?u=%2Fr%3Ftoken%3D8f3c',
-    );
+    Object.defineProperty(document, 'referrer', {
+      configurable: true,
+      value: 'https://ana:x@mail.test/?u=%2Fr%3Ftoken%3D8f3c',
+    });
     const { tracker, emitted } = newTracker();
     tracker.start();
     globalThis.history.pushState({}, '', '/swap?token=BTC');
@@ -335,6 +336,15 @@ describe('PageviewTracker across the page lifecycle', () => {
       { path: '/swap?token=[Filtered]', previous_path: '/' },
       { path: '/swap?token=[Filtered]', previous_path: '/swap?token=[Filtered]' },
     ]);
-    vi.restoreAllMocks();
+    Reflect.deleteProperty(document, 'referrer');
+  });
+
+  it('counts one view when a masked page is also reported by hand', () => {
+    const { tracker, emitted } = newTracker();
+    tracker.start();
+    globalThis.history.pushState({}, '', '/swap?token=8f3c');
+    tracker.stop();
+    expect(emitted).toHaveLength(2);
+    expect(claimPage(pageKey(location))).toBe(false);
   });
 });
