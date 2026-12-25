@@ -184,17 +184,26 @@ async function pairedSource(mapPath: string): Promise<string | undefined> {
   return undefined;
 }
 
-/** The map a bundle names in its sourceMappingURL comment, as an absolute path. */
-async function linkedMap(sourcePath: string, size: number): Promise<string | undefined> {
-  const length = Math.min(size, LINK_TAIL_BYTES);
-  const file = await open(sourcePath);
-  let tail: string;
+/** The end of a file, "" when it cannot be read: its map keeps its own name. */
+async function tailOf(path: string): Promise<string> {
   try {
-    const { buffer } = await file.read(Buffer.alloc(length), 0, length, size - length);
-    tail = buffer.toString('utf8');
-  } finally {
-    await file.close();
+    const file = await open(path);
+    try {
+      const { size } = await file.stat();
+      const length = Math.min(size, LINK_TAIL_BYTES);
+      const { buffer } = await file.read(Buffer.alloc(length), 0, length, size - length);
+      return buffer.toString('utf8');
+    } finally {
+      await file.close();
+    }
+  } catch {
+    return '';
   }
+}
+
+/** The map a bundle names in its sourceMappingURL comment, as an absolute path. */
+async function linkedMap(sourcePath: string): Promise<string | undefined> {
+  const tail = await tailOf(sourcePath);
   const url = [...tail.matchAll(LINK)].at(-1)?.[1].replace(/[?#].*$/, '');
   if (!url || /^[a-z][a-z\d+.-]*:|^\//i.test(url)) return undefined;
   try {
@@ -213,7 +222,10 @@ export async function collect(dirs: string[], includeSources: boolean): Promise<
     for await (const path of walk(dir)) {
       if (path.endsWith('.map')) maps.push(path);
       if (!SOURCE_EXTENSIONS.some((ext) => path.endsWith(ext))) continue;
-      const map = await linkedMap(path, (await sizeOf(path)) ?? 0);
+      // A map already named after the bundle wins: a renamed or merged file can
+      // still carry the comment of another one.
+      if ((await sizeOf(`${path}.map`)) !== undefined) continue;
+      const map = await linkedMap(path);
       if (map) bundlesOf.set(map, [...(bundlesOf.get(map) ?? []), path]);
     }
     for (const path of maps) {
