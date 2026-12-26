@@ -5,6 +5,18 @@
 
 ---
 
+## Audit, 25 Dec 2026
+
+Found by a read-only audit: nothing was fixed. Lines refer to the code of that day.
+
+- [ ] **BUG-19: a batch over 64 KiB is never delivered, and it holds back the ones after it.** Every request goes out with `keepalive: true` (`src/transport.ts:86`), and browsers refuse a keepalive body over 64 KiB. `drain()` (`:225-227`) splits by count (50 events) and not by size, so a large batch fails its 5 attempts, goes to the outbox and is retried first on the next visit. Measured in Chrome: 60 KB is sent, 65 KB is "Failed to fetch"; 0 of 5 attempts delivered, 50 events in the outbox and 55 on the next visit. It takes more than about 1.3 KB per event on average in a full batch; a base event is 408 B, so common use does not reach it. (added: 2026-12-26)
+  - Fix: split in `drain()` with `chunkForUnload` (`:301`, 60,000 bytes), and send without `keepalive` a single event that is still over the budget.
+  - Done when: a test with a `fetch` that rejects keepalive bodies over 64 KiB delivers 50 events of 2 KB and one of 70 KB, and leaves the outbox empty. `test/transport.test.ts:117` expects `keepalive: true` and stays valid for small batches.
+- [ ] **CA-12: CI jobs have no time limit.** No job in `.github/workflows/` sets `timeout-minutes` (one step in `ci.yml:55` does), so a stuck job holds a runner for up to 6 hours, GitHub's default. Prevention: none is stuck today. (added: 2026-12-26)
+  - Done when: every job has `timeout-minutes: 10`.
+- [ ] **A10: local tests use every core.** `vitest.config.ts` sets no `maxWorkers`; add `maxWorkers: process.env.CI ? undefined : 3`. (added: 2026-12-26)
+  - Done when: a local run has at most 3 vitest workers and CI takes the same as today.
+
 ## Performance
 
 Audit of 2026-10-22, read from code (no bundle or payload measured). Order is priority.
