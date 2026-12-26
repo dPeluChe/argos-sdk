@@ -21,6 +21,7 @@ jobs:
   deps:
     name: production advisories and licenses
     runs-on: [self-hosted, sbk-small]
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
