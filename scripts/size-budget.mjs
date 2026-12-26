@@ -35,10 +35,12 @@ import { dirname, resolve } from 'node:path';
 // Opt-in deprecations capture (ReportingObserver, console.warn wrapper, the server's anchored
 // phrase net, the tab-session throttle): +4.7 KB raw / +1.4 KB gzip, paid even with the option off.
 // Secrets taken out of the URLs that are sent (nested links, login codes): +1.5 KB raw / +0.6 KB gzip.
+// Batches split by bytes, an unencodable or refused event dropped alone, answers read to
+// their end: +1.5 KB raw / +0.5 KB gzip, so a heavy page cannot block its own queue.
 // Limits are the measured size plus about 2%.
 const BUDGETS = [
-  { entry: 'dist/index.js', maxRawBytes: 61_600, maxGzipBytes: 19_200 },
-  { entry: 'dist/index.cjs', maxRawBytes: 61_900, maxGzipBytes: 18_500 },
+  { entry: 'dist/index.js', maxRawBytes: 62_800, maxGzipBytes: 19_500 },
+  { entry: 'dist/index.cjs', maxRawBytes: 63_100, maxGzipBytes: 18_900 },
 ];
 
 const IMPORT = /from\s*['"](\.[^'"]+)['"]/g;
