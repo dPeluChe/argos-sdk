@@ -5,6 +5,12 @@
 
 ---
 
+## Delivery
+
+- [ ] **A batch waiting for its retry is lost when the tab closes.** Between two attempts it is in neither the buffer nor the outbox (`src/transport.ts`, `drain`), so `flushOnUnload` cannot save it. Found by reading; it needs a failed request first. (added: 2026-12-26)
+  - Fix: keep the batch in flight in a field and write it to the outbox on unload. Sending it twice is free, ingest deduplicates.
+  - Done when: a test closes the page during the backoff and the next visit delivers the batch.
+
 ## Performance
 
 Audit of 2026-10-22, read from code (no bundle or payload measured). Order is priority.

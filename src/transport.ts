@@ -90,19 +90,29 @@ async function post(
       body,
       ...(cancel && { signal: cancel.signal }),
     });
-    if (log) {
-      const { status } = response;
-      const detail = status >= 400 && status < 500 ? await response.text().catch(() => '') : '';
-      log(`ingest ${String(status)} ${detail.slice(0, 300)}`.trim());
-    }
-    const answer: unknown = read && response.ok ? await response.json().catch(() => null) : null;
-    return { status: response.status, retryAfter: response.headers.get('Retry-After'), answer };
+    // Read even when nobody asked: until the answer ends, Chromium counts this
+    // body against the 64 KiB that all keepalive requests share.
+    const text = await response.text().catch(() => '');
+    const { status } = response;
+    log?.(
+      `ingest ${String(status)} ${status >= 400 && status < 500 ? text.slice(0, 300) : ''}`.trim(),
+    );
+    const answer = read && response.ok ? parsed(text) : null;
+    return { status, retryAfter: response.headers.get('Retry-After'), answer };
   } catch {
     log?.('ingest unreachable');
     return { status: null, retryAfter: null };
   } finally {
     clearTimeout(timer);
     limits?.signal?.removeEventListener('abort', abort);
+  }
+}
+
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
   }
 }
 
@@ -176,18 +186,25 @@ export class Transport {
   private queue: Promise<void> = Promise.resolve();
   /** Cumulative, never reset: a broken endpoint should stay visible in the data. */
   dropped = 0;
+  private reported = 0;
 
   constructor(private readonly config: TransportConfig) {}
 
   enqueue(event: ArgosEvent): void {
-    let overflowed = false;
+    if (!encodable(event)) {
+      // A circular object or a BigInt: kept, it would break every batch it is in.
+      this.dropped += 1;
+      this.config.log?.(`drop ${event.name}: its props are not JSON`);
+      return;
+    }
+    if (this.buffer.length >= this.config.maxBufferSize)
+      this.config.log?.(`drop oldest: buffer full`);
     while (this.buffer.length >= this.config.maxBufferSize) {
       this.buffer.shift();
       this.dropped += 1;
-      overflowed = true;
     }
-    if (overflowed) {
-      this.config.log?.(`drop oldest: buffer full`);
+    if (this.dropped > this.reported) {
+      this.reported = this.dropped;
       event.props = { ...event.props, 'argos.dropped_events': this.dropped };
     }
     this.buffer.push(event);
@@ -231,12 +248,20 @@ export class Transport {
   }
 
   private async drain(): Promise<void> {
+    let alone = 0;
     while (this.buffer.length > 0) {
-      const batch = this.buffer.splice(0, fitting(this.buffer, 0, this.config.maxBatchSize));
+      const most = alone-- > 0 ? 1 : this.config.maxBatchSize;
+      const batch = this.buffer.splice(0, fitting(this.buffer, 0, most));
       const { url, publicKey, log } = this.config;
       log?.(`flush ${String(batch.length)} via fetch`);
       const last = await send(url, publicKey, () => encode(batch), log, false);
       if (arrived(last)) continue;
+      if (last.status === 413 && batch.length > 1) {
+        // Only one of them may be the problem.
+        this.buffer.unshift(...batch);
+        alone = batch.length;
+        continue;
+      }
       if (last.status === 413) {
         // Too large for ingest today and on every later visit: kept, it would
         // hold back everything behind it.
@@ -312,15 +337,25 @@ function encode(events: ArgosEvent[]): string {
   return JSON.stringify(batch);
 }
 
+function encodable(event: ArgosEvent): boolean {
+  try {
+    JSON.stringify(event);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function byteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
 /** How many events from `start` fit one request; one over the budget goes alone. */
 function fitting(events: ArgosEvent[], start: number, maxCount: number): number {
+  const most = maxCount >= 1 ? maxCount : 1; // NaN too: 0 events would never end.
   let count = 0;
   let bytes = 0;
-  while (start + count < events.length && count < Math.max(1, maxCount)) {
+  while (start + count < events.length && count < most) {
     bytes += byteLength(JSON.stringify(events[start + count])) + 1;
     if (count > 0 && bytes > BATCH_BYTES) break;
     count += 1;

@@ -190,7 +190,9 @@ A batch holds at most `maxBatchSize` events and 60,000 bytes, because browsers
 refuse a `keepalive` body over 64 KiB. An event bigger than that travels alone
 and without `keepalive`. One ingest answers `413` to (over 1 MiB) is dropped and
 counted in `argos.dropped_events`: kept in the outbox, it would hold back every
-later event. Any other batch given up on waits in the outbox for the next visit.
+later event. A batch refused whole is sent again one event at a time, so only the
+one at fault is lost. An event whose props are not JSON (a circular object, a
+BigInt) is dropped and counted when it is recorded. Any other batch given up on waits in the outbox for the next visit.
 
 Delay is `min(500ms · 2^attempt, 30s)` with jitter over the lower half of the
 window, capped at 5 sends. A 429 uses `Retry-After` instead — seconds or

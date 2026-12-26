@@ -180,6 +180,70 @@ describe('large batches', () => {
     expect(sent().at(-1)?.event_id).toBe(next.event_id);
     expect(kept).toEqual([]);
     expect(transport.dropped).toBe(1);
+
+    transport.enqueue(event());
+    await transport.flush();
+    expect(sent().at(-1)?.props).toEqual({ 'argos.dropped_events': 1 });
+  });
+
+  it('drops only the refused event when a batch is refused whole', async () => {
+    const poison = event('poison');
+    fetchMock.mockImplementation((_url: string, init: RequestInit) =>
+      Promise.resolve(
+        new Response(null, { status: (init.body as string).includes('poison') ? 413 : 202 }),
+      ),
+    );
+    const kept: ArgosEvent[] = [];
+    const transport = new Transport(config({ outbox: outbox(kept) }));
+    const good = [event(), event(), event()];
+    for (const e of [good[0], poison, good[1], good[2]]) transport.enqueue(e);
+    await transport.flush();
+
+    const accepted = fetchMock.mock.calls
+      .map((call) => bodyOf(call).events)
+      .filter((events) => !events.some((e) => e.name === 'poison'))
+      .flat();
+    expect(accepted.map((e) => e.event_id)).toEqual(good.map((e) => e.event_id));
+    expect(transport.dropped).toBe(1);
+    expect(kept).toEqual([]);
+  });
+
+  it('leaves out an event that is not JSON, now and when the page goes', async () => {
+    const circular: Record<string, unknown> = {};
+    circular['self'] = circular;
+    const beacon = vi.fn().mockReturnValue(true);
+    vi.stubGlobal('navigator', { sendBeacon: beacon });
+    const transport = new Transport(config());
+    transport.enqueue({ ...event(), props: circular });
+    transport.enqueue({ ...event(), props: { big: 1n } });
+    transport.enqueue(event());
+    await transport.flush();
+    expect(sent()).toHaveLength(1);
+    transport.enqueue(event());
+    transport.flushOnUnload();
+    expect(beacon).toHaveBeenCalledTimes(1);
+    expect(transport.dropped).toBe(2);
+  });
+
+  it('survives a batch size that is not a number', async () => {
+    const transport = new Transport(config({ maxBatchSize: Number.NaN }));
+    transport.enqueue(event());
+    transport.enqueue(event());
+    await transport.flush();
+    expect(sent()).toHaveLength(2);
+  });
+
+  it('reads every answer to its end, so the next keepalive body fits', async () => {
+    const answers: Response[] = [];
+    fetchMock.mockImplementation(() => {
+      const answer = new Response('{"accepted":1}', { status: 202 });
+      answers.push(answer);
+      return Promise.resolve(answer);
+    });
+    const transport = new Transport(config());
+    transport.enqueue(event());
+    await transport.flush();
+    expect(answers.map((answer) => answer.bodyUsed)).toEqual([true]);
   });
 });
 
