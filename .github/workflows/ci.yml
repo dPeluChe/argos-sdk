@@ -16,6 +16,7 @@ concurrency:
 jobs:
   check:
     runs-on: [self-hosted, sbk-small]
+    timeout-minutes: 10
 
     strategy:
       fail-fast: false

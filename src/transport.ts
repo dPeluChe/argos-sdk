@@ -6,8 +6,10 @@ export const MAX_ATTEMPTS = 5;
 const BASE_DELAY_MS = 500;
 const MAX_DELAY_MS = 30_000;
 const JSON_TYPE = 'application/json';
-// Browsers cap a beacon or keepalive body near 64 KB; stay under it.
-const UNLOAD_BYTE_BUDGET = 60_000;
+// Browsers refuse a beacon or keepalive body over 64 KiB; a batch stays under it
+// with room for its envelope.
+const BATCH_BYTES = 60_000;
+const KEEPALIVE_BYTES = 64_000;
 
 export interface RetryPlan {
   retry: boolean;
@@ -83,7 +85,7 @@ async function post(
   try {
     const response = await fetch(url, {
       method: 'POST',
-      keepalive: true,
+      keepalive: byteLength(body) <= KEEPALIVE_BYTES,
       headers: { 'Content-Type': JSON_TYPE, 'X-Argos-Key': publicKey },
       body,
       ...(cancel && { signal: cancel.signal }),
@@ -114,7 +116,7 @@ export async function deliver(
   body: Body,
   log?: Log,
 ): Promise<boolean> {
-  return (await send(url, publicKey, body, log, false)) !== false;
+  return arrived(await send(url, publicKey, body, log, false));
 }
 
 /** Like `deliver`, resolving the parsed JSON answer (null when it had none) or `false`. */
@@ -125,9 +127,15 @@ export async function deliverForAnswer(
   log?: Log,
   limits?: Limits,
 ): Promise<unknown> {
-  return send(url, publicKey, body, log, true, limits);
+  const last = await send(url, publicKey, body, log, true, limits);
+  return arrived(last) ? (last.answer ?? null) : false;
 }
 
+function arrived({ status }: Attempt): boolean {
+  return status !== null && status < 400;
+}
+
+/** Resolves the last attempt: the one that arrived, or the one given up on. */
 async function send(
   url: string,
   publicKey: string,
@@ -135,15 +143,15 @@ async function send(
   log: Log | undefined,
   read: boolean,
   limits?: Limits,
-): Promise<unknown> {
+): Promise<Attempt> {
   for (let attempt = 0; ; attempt++) {
-    if (limits?.signal?.aborted) return false;
+    if (limits?.signal?.aborted) return { status: null, retryAfter: null };
     // Ingest reads sent_at as the client clock: a stale one would skew the batch.
     const payload = typeof body === 'function' ? body() : body;
     const result = await post(url, publicKey, payload, log, read, limits);
-    if (result.status !== null && result.status < 400) return result.answer ?? null;
+    if (arrived(result)) return result;
     const plan = planRetry(result, attempt);
-    if (!plan.retry || limits?.signal?.aborted) return false;
+    if (!plan.retry || limits?.signal?.aborted) return result;
     log?.(`retry ${String(attempt + 1)} in ${String(plan.delayMs)}ms`);
     await sleep(plan.delayMs, limits?.signal);
   }
@@ -224,12 +232,19 @@ export class Transport {
 
   private async drain(): Promise<void> {
     while (this.buffer.length > 0) {
-      const batch = this.buffer.splice(0, this.config.maxBatchSize);
+      const batch = this.buffer.splice(0, fitting(this.buffer, 0, this.config.maxBatchSize));
       const { url, publicKey, log } = this.config;
       log?.(`flush ${String(batch.length)} via fetch`);
-      const delivered = await deliver(url, publicKey, () => encode(batch), log);
-      if (delivered) continue;
-      // `deliver` has already retried everything worth retrying. Keeping the
+      const last = await send(url, publicKey, () => encode(batch), log, false);
+      if (arrived(last)) continue;
+      if (last.status === 413) {
+        // Too large for ingest today and on every later visit: kept, it would
+        // hold back everything behind it.
+        this.dropped += batch.length;
+        log?.(`drop ${String(batch.length)}: too large for ingest`);
+        continue;
+      }
+      // `send` has already retried everything worth retrying. Keeping the
       // rest of the buffer in memory and looping would spend the visitor's
       // battery on a network that is not there; it waits on disk for the next
       // visit instead. Resending later is free -- ingest deduplicates on the
@@ -297,26 +312,28 @@ function encode(events: ArgosEvent[]): string {
   return JSON.stringify(batch);
 }
 
-/** Split by count and by encoded size; an event bigger than the budget goes alone. */
-export function chunkForUnload(
-  events: ArgosEvent[],
-  maxCount: number,
-  maxBytes = UNLOAD_BYTE_BUDGET,
-): ArgosEvent[][] {
-  const encoder = new TextEncoder();
-  const chunks: ArgosEvent[][] = [];
-  let current: ArgosEvent[] = [];
+function byteLength(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+/** How many events from `start` fit one request; one over the budget goes alone. */
+function fitting(events: ArgosEvent[], start: number, maxCount: number): number {
+  let count = 0;
   let bytes = 0;
-  for (const event of events) {
-    const size = encoder.encode(JSON.stringify(event)).length + 1;
-    if (current.length > 0 && (current.length >= maxCount || bytes + size > maxBytes)) {
-      chunks.push(current);
-      current = [];
-      bytes = 0;
-    }
-    current.push(event);
-    bytes += size;
+  while (start + count < events.length && count < Math.max(1, maxCount)) {
+    bytes += byteLength(JSON.stringify(events[start + count])) + 1;
+    if (count > 0 && bytes > BATCH_BYTES) break;
+    count += 1;
   }
-  if (current.length > 0) chunks.push(current);
+  return count;
+}
+
+function chunkForUnload(events: ArgosEvent[], maxCount: number): ArgosEvent[][] {
+  const chunks: ArgosEvent[][] = [];
+  for (let start = 0; start < events.length;) {
+    const end = start + fitting(events, start, maxCount);
+    chunks.push(events.slice(start, end));
+    start = end;
+  }
   return chunks;
 }

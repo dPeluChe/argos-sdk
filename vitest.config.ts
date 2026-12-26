@@ -10,6 +10,7 @@ export default defineConfig({
     include: ['test/**/*.test.ts'],
     setupFiles: ['test/setup.ts'],
     restoreMocks: true,
+    ...(process.env.CI ? {} : { minWorkers: 1, maxWorkers: 3 }),
     unstubGlobals: true,
   },
 });

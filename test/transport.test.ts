@@ -126,6 +126,63 @@ describe('the request', () => {
   });
 });
 
+describe('large batches', () => {
+  const heavy = (bytes: number): ArgosEvent => ({ ...event(), props: { text: 'x'.repeat(bytes) } });
+  const outbox = (kept: ArgosEvent[]): Outbox =>
+    ({ take: () => [], save: (events: ArgosEvent[]) => void kept.push(...events) }) as never;
+  const sent = (): ArgosEvent[] => fetchMock.mock.calls.flatMap((call) => bodyOf(call).events);
+
+  it('delivers them where the browser refuses a keepalive body over 64 KiB', async () => {
+    fetchMock.mockImplementation((_url: string, init: RequestInit) =>
+      init.keepalive && (init.body as string).length > 65_536
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : Promise.resolve(new Response(null, { status: 202 })),
+    );
+    const kept: ArgosEvent[] = [];
+    const transport = new Transport(config({ maxBatchSize: 100, outbox: outbox(kept) }));
+    for (let i = 0; i < 50; i++) transport.enqueue(heavy(2_000));
+    transport.enqueue(heavy(70_000));
+    transport.enqueue(event());
+    await transport.flush();
+
+    expect(new Set(sent().map((e) => e.event_id)).size).toBe(52);
+    expect(sent()).toHaveLength(52);
+    expect(kept).toEqual([]);
+    for (const [, init] of fetchMock.mock.calls as [string, RequestInit][]) {
+      expect(init.keepalive).toBe((init.body as string).length < 65_536);
+    }
+  });
+
+  it('counts bytes, not characters', async () => {
+    const transport = new Transport(config({ maxBatchSize: 100 }));
+    for (let i = 0; i < 30; i++)
+      transport.enqueue({ ...event(), props: { text: 'ñ'.repeat(1_500) } });
+    await transport.flush();
+    for (const call of fetchMock.mock.calls) {
+      const { body } = call[1] as RequestInit;
+      expect(new TextEncoder().encode(body as string).length).toBeLessThan(65_536);
+    }
+    expect(sent()).toHaveLength(30);
+  });
+
+  it('gives up on what ingest calls too large, and goes on with the rest', async () => {
+    fetchMock.mockImplementation((_url: string, init: RequestInit) =>
+      Promise.resolve(
+        new Response(null, { status: (init.body as string).length > 1_048_576 ? 413 : 202 }),
+      ),
+    );
+    const kept: ArgosEvent[] = [];
+    const transport = new Transport(config({ outbox: outbox(kept) }));
+    transport.enqueue(heavy(1_100_000));
+    const next = event();
+    transport.enqueue(next);
+    await transport.flush();
+    expect(sent().at(-1)?.event_id).toBe(next.event_id);
+    expect(kept).toEqual([]);
+    expect(transport.dropped).toBe(1);
+  });
+});
+
 describe('the buffer cap', () => {
   it('drops the oldest event and counts it', () => {
     const transport = new Transport(config({ maxBufferSize: 3, maxBatchSize: 100 }));
