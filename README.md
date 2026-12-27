@@ -293,10 +293,11 @@ export async function POST(request: Request) {
 }
 ```
 
-`flush()` resolves `true` when everything was delivered, and takes about a minute
-at most. When Argos is busy or out of reach it resolves `false` and keeps up to
-1000 events for the next `flush()`, so an order is not lost to a short outage; a
-process that ends before then loses them.
+`flush()` resolves `true` when everything collected so far was delivered, also
+what another `flush()` was sending, and takes about a minute at most. When Argos
+is busy or out of reach it resolves `false` and keeps up to 1000 events for the
+next `flush()`, so an order is not lost to a short outage; a process that ends
+before then loses them. It never rejects.
 
 `initServer` takes `debug: true` too, and then logs each request's visit (or
 why there was none), each flush's result and the startup heartbeat's.

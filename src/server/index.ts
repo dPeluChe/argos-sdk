@@ -95,6 +95,8 @@ export class ArgosServer {
   private readonly log: Log | undefined;
   private readonly probes: readonly string[];
   private pending: ArgosEvent[] = [];
+  private readonly flushing = new Set<Promise<boolean>>();
+  private busyUntil = 0;
   private beatTimer?: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
   private ownsBeat = false;
@@ -273,6 +275,13 @@ export class ArgosServer {
 
   /** @internal — a Visit hands its finished events here. */
   accept(event: ArgosEvent): void {
+    try {
+      JSON.stringify(event);
+    } catch {
+      // A BigInt or a circular object: kept, it would lose every event sent with it.
+      this.log?.(`drop ${event.name}: its props are not JSON`);
+      return;
+    }
     this.log?.(`queue ${event.kind} ${event.name}`);
     this.pending.push(event);
   }
@@ -280,16 +289,41 @@ export class ArgosServer {
   /**
    * Sends what has been collected. A server has no page-hide to flush on, so
    * this is explicit: call it before the response, or on an interval, or at
-   * the end of a job. Returns whether everything was delivered. What could not
-   * be delivered because ingest was busy or out of reach is kept, up to 1000
+   * the end of a job. Returns whether everything collected so far was
+   * delivered, also what another flush is still sending. What could not be
+   * delivered because ingest was busy or out of reach is kept, up to 1000
    * events, and goes with the next `flush()`; what ingest refused is dropped.
    */
   async flush(): Promise<boolean> {
+    const giveUpAt = Date.now() + LONGEST_FLUSH_MS;
+    const others = [...this.flushing];
+    const mine = this.drain(giveUpAt).finally(() => this.flushing.delete(mine));
+    this.flushing.add(mine);
+    const delivered = await mine;
+    if (others.length === 0) return delivered;
+    // Bounded: an edge runtime can cancel the request that started another
+    // flush, and its promise then never settles.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settled = await Promise.race([
+      Promise.all(others),
+      new Promise<boolean[]>((resolve) => {
+        timer = setTimeout(resolve, Math.max(0, giveUpAt - Date.now()), [false]);
+      }),
+    ]);
+    clearTimeout(timer);
+    return delivered && settled.every(Boolean);
+  }
+
+  private async drain(giveUpAt: number): Promise<boolean> {
+    if (this.pending.length === 0) return true;
     const waiting = this.pending;
     this.pending = [];
-    const giveUpAt = Date.now() + LONGEST_FLUSH_MS;
     let all = true;
     while (waiting.length > 0) {
+      if (Date.now() < this.busyUntil || Date.now() >= giveUpAt) {
+        this.keep(waiting);
+        return false;
+      }
       const batch = waiting.splice(0, fitting(waiting));
       let busy = false as boolean;
       const delivered = await deliver(
@@ -299,9 +333,12 @@ export class ArgosServer {
         this.log,
         {
           requestTimeoutMs: REQUEST_TIMEOUT_MS,
-          onRetry: (delayMs) => {
+          onRetry: (delayMs, { status }) => {
             busy = true;
-            return Date.now() + delayMs <= giveUpAt;
+            const next = Date.now() + delayMs;
+            // Every flush respects it, not only the one that was told.
+            if (status === 429) this.busyUntil = next;
+            return next <= giveUpAt;
           },
         },
       );
@@ -314,9 +351,11 @@ export class ArgosServer {
     return all;
   }
 
-  /** Back to the front of the queue. Ingest drops a repeat by its `event_id`. */
+  /** Back in the queue, by age. Ingest drops a repeat by its `event_id`. */
   private keep(events: ArgosEvent[]): void {
-    const queue = [...events, ...this.pending];
+    const queue = [...events, ...this.pending].sort((a, b) =>
+      a.event_time < b.event_time ? -1 : Number(a.event_time > b.event_time),
+    );
     const extra = Math.max(0, queue.length - KEPT_EVENTS);
     if (extra > 0) this.log?.(`drop ${String(extra)} oldest: ingest has been out of reach`);
     this.pending = queue.slice(extra);

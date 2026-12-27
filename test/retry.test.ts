@@ -155,7 +155,7 @@ describe('deliver', () => {
 
     await expect(deliver(URL_, 'key', '{}', undefined, { onRetry })).resolves.toBe(false);
 
-    expect(onRetry).toHaveBeenCalledWith(3_600_000);
+    expect(onRetry).toHaveBeenCalledWith(3_600_000, expect.objectContaining({ status: 429 }));
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

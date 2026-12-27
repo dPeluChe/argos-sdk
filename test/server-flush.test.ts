@@ -54,6 +54,7 @@ describe('a flush ingest could not take', () => {
 
     expect(await argos.flush()).toBe(false);
     argos.visit(HEADERS)?.track('invoice_paid');
+    await vi.advanceTimersByTimeAsync(61_000);
     expect(await argos.flush()).toBe(true);
 
     expect(names(1)).toEqual(['order_placed', 'invoice_paid']);
@@ -97,6 +98,7 @@ describe('a flush ingest could not take', () => {
     const argos = server(...Array.from({ length: 1_200 }, (_, i) => `event_${String(i)}`));
 
     expect(await argos.flush()).toBe(false);
+    await vi.advanceTimersByTimeAsync(3_600_000);
     expect(await argos.flush()).toBe(true);
     expect(sent[1]).toHaveLength(1_000);
     expect(names(1)[0]).toBe('event_200');
@@ -109,5 +111,69 @@ describe('a flush ingest could not take', () => {
     expect(await argos.flush()).toBe(true);
     expect(sent.length).toBeGreaterThan(1);
     expect(sent.flat()).toHaveLength(100);
+  });
+
+  it('drops an event that is not JSON, and only that one', async () => {
+    const argos = server('order_1');
+    argos.visit(HEADERS)?.track('bad', { id: 10n as unknown as number });
+    argos.visit(HEADERS)?.track('order_2');
+
+    expect(await argos.flush()).toBe(true);
+    expect(names(0)).toEqual(['order_1', 'order_2']);
+  });
+
+  it('does not say delivered while another flush still holds events', async () => {
+    answers = Array.from({ length: 5 }, () => answer(503));
+    const argos = server('order_placed');
+    const first = argos.flush();
+    const atShutdown = argos.flush();
+
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await first).toBe(false);
+    expect(await atShutdown).toBe(false);
+    expect(await argos.flush()).toBe(true);
+    expect(names(sent.length - 1)).toEqual(['order_placed']);
+  });
+
+  it('does not wait forever for a flush that never settles', async () => {
+    const argos = server('order_placed');
+    (argos as unknown as { flushing: Set<Promise<boolean>> }).flushing.add(
+      new Promise<boolean>(() => undefined),
+    );
+    const flushed = argos.flush();
+
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(await flushed).toBe(false);
+  });
+
+  it('leaves ingest alone until the time it asked for, however many flushes come', async () => {
+    answers = [answer(429, { 'Retry-After': '3600' })];
+    const argos = server('one');
+    await argos.flush();
+    for (let i = 0; i < 20; i++) {
+      argos.visit(HEADERS)?.track('more');
+      expect(await argos.flush()).toBe(false);
+    }
+    expect(sent).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(await argos.flush()).toBe(true);
+    expect(sent[1]).toHaveLength(21);
+  });
+
+  it('keeps the order when two flushes fail', async () => {
+    answers = Array.from({ length: 10 }, () => answer(503));
+    const argos = server('one');
+    const first = argos.flush();
+    await vi.advanceTimersByTimeAsync(10);
+    argos.visit(HEADERS)?.track('two');
+    const second = argos.flush();
+    await vi.advanceTimersByTimeAsync(10);
+    argos.visit(HEADERS)?.track('three');
+    await vi.advanceTimersByTimeAsync(30_000);
+    await Promise.all([first, second]);
+
+    expect(await argos.flush()).toBe(true);
+    expect(names(sent.length - 1)).toEqual(['one', 'two', 'three']);
   });
 });
