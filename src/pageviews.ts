@@ -36,7 +36,10 @@ function rawKey(
   location: Pick<Location, 'pathname' | 'search' | 'hash'>,
   options: AutoPageviewOptions,
 ): string {
-  const ignored = options.ignoreParams ?? DEFAULT_IGNORED_PARAMS;
+  const ignored = [
+    ...(options.ignoreParams ?? DEFAULT_IGNORED_PARAMS),
+    ...(options.extraIgnoreParams ?? []),
+  ];
   const kept = [...new URLSearchParams(location.search).entries()]
     .filter(([name]) => !isIgnored(name, ignored))
     .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));

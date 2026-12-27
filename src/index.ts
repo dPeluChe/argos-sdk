@@ -1,6 +1,6 @@
 import { ArgosClient } from './client.js';
 import { instrumentFetch as wrapFetch, type InstrumentFetchOptions } from './instrument.js';
-import { correlate, type CorrelatableEvent } from './sentry.js';
+import { cleanUrls, correlate, type CorrelatableEvent } from './sentry.js';
 import type { Correlation, InitOptions, Props } from './types.js';
 import type { TraceHeaders } from './trace.js';
 
@@ -124,8 +124,8 @@ export function instrumentFetch(options?: InstrumentFetchOptions): () => void {
 
 /**
  * Drop-in for `Sentry.init({ beforeSend })`, so errors join the session the
- * clicks are already in. A no-op before `init` and after `close`, and it
- * returns the event either way — a `beforeSend` that returned nothing would
+ * clicks are already in, and leave without the secrets of their URLs. Before
+ * `init` and after `close` it only masks, and it returns the event either way — a `beforeSend` that returned nothing would
  * discard the error, which is the one failure mode an error reporter must not
  * have.
  *
@@ -149,7 +149,9 @@ export function argosBeforeSend<E extends CorrelatableEvent & object>(
   if ('then' in event && typeof event.then === 'function') {
     return Promise.resolve(event).then((resolved) => argosBeforeSend(resolved));
   }
-  return current === undefined ? event : correlate(event as E, current);
+  if (current) return correlate(event as E, current);
+  cleanUrls(event);
+  return event;
 }
 
 export function close(): void {

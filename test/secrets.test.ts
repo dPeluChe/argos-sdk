@@ -1,7 +1,39 @@
-import { describe, expect, it } from 'vitest';
-import { withoutSecrets } from '../src/secrets.js';
+import { afterEach, describe, expect, it } from 'vitest';
+import { maskParams, withoutSecrets } from '../src/secrets.js';
 
 const CODE = 'x1'.repeat(10);
+
+describe('maskParams', () => {
+  afterEach(() => {
+    maskParams();
+  });
+
+  it.each([
+    ['/a?folio=1&page=2', '/a?folio=[Filtered]&page=2'],
+    [
+      '/a?FOLIO=x&folio[]=y&folio[1]=z',
+      '/a?FOLIO=[Filtered]&folio[]=[Filtered]&folio[1]=[Filtered]',
+    ],
+    ['/a?user-rfc=x#userRfc=y', '/a?user-rfc=[Filtered]#userRfc=[Filtered]'],
+    ['/l?next=%2Fa%3Ffolio%3D1', '/l?next=%2Fa%3Ffolio%3D[Filtered]'],
+  ])('masks what the app names: %s', (url, want) => {
+    maskParams(['folio', 'user_rfc']);
+    expect(withoutSecrets(url)).toBe(want);
+    expect(withoutSecrets(want)).toBe(want);
+  });
+
+  it('leaves names that only look alike, and empty values', () => {
+    maskParams(['folio']);
+    const url = '/a?folios=1&folio2=2&portfolio=3&folio=&q=folio';
+    expect(withoutSecrets(url)).toBe(url);
+  });
+
+  it('replaces the previous list', () => {
+    maskParams(['folio']);
+    maskParams();
+    expect(withoutSecrets('/a?folio=1&token=x')).toBe('/a?folio=1&token=[Filtered]');
+  });
+});
 
 describe('withoutSecrets', () => {
   it.each([

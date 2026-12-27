@@ -21,7 +21,23 @@ function decoded(text: string): string {
   }
 }
 
+// Module state, so what leaves before the next init() or after close() is masked too.
+let appNames = new Set<string>();
+
+function appName(name: string): string {
+  return decoded(name.slice(-MAX_NAME))
+    .replace(/(?:\[\d*\])+$/, '')
+    .replace(/[-_]/g, '')
+    .toLowerCase();
+}
+
+/** The parameters this app wants masked besides the ones named like a secret. Replaces the last list. */
+export function maskParams(names: readonly string[] = []): void {
+  appNames = new Set(names.map(appName));
+}
+
 function isSecret(name: string, value: string): boolean {
+  if (appNames.size > 0 && appNames.has(appName(name))) return value !== '';
   const plain = decoded(name.slice(-MAX_NAME))
     .replace(/[-_]/g, '')
     .replace(/[[\]\d.]+$/, '')

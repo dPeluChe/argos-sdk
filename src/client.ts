@@ -10,7 +10,7 @@ import { DeprecationCollector } from './deprecations.js';
 import { sendHeartbeat } from './heartbeat.js';
 import { logger, type Log } from './debug.js';
 import { Outbox } from './outbox.js';
-import { withoutSecrets } from './secrets.js';
+import { maskParams, withoutSecrets } from './secrets.js';
 import { Identity } from './session.js';
 import { createStore, type KeyValueStore } from './storage.js';
 import { baggage, newTrace, traceparent, type TraceHeaders } from './trace.js';
@@ -41,6 +41,8 @@ export class ArgosClient {
   private readonly trackVisitor: boolean;
 
   constructor(options: InitOptions) {
+    // First: errors are masked even when the rest of the start fails.
+    maskParams(options.secretParams);
     this.endpoint = resolveEndpoint(options);
     const local = (this.local = createStore('localStorage'));
     this.heartbeat = options.heartbeat !== false;

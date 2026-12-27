@@ -231,8 +231,8 @@ told again. It is safe only because the default allowlist is same-origin.
 `pathname` plus the query parameters that select content, sorted by name and
 value. Dropped: anything starting with `utm_`, plus the click ids `gclid`,
 `fbclid`, `msclkid`, `ttclid`, `twclid`, `yclid`, `igshid`, `mc_cid`, `mc_eid`,
-`ref` and `_ga`. `ignoreParams` replaces that list; the `utm_` prefix is
-unconditional.
+`ref` and `_ga`. `ignoreParams` replaces that list and `extraIgnoreParams` adds
+to it; the `utm_` prefix is unconditional.
 
 Sorting matters as much as the deny-list: `?a=1&b=2` and `?b=2&a=1` are the
 same page, and a router that rewrites the query in a different order must not
@@ -241,6 +241,11 @@ look like a navigation.
 `src/secrets.ts` holds the rules, the same ones ingest applies (argos-workers
 `internal/redact/url.go`): change both. Two pages that differ only in a masked value are
 still two views; the raw URL stays in memory to tell them apart.
+
+`secretParams` adds the names of one app (`maskParams`). They are module state on
+purpose: an error can leave after `close()` or when `init()` failed, and has to be
+masked too. Ingest does not know them, so an app that only uses a stock Sentry SDK
+filters its own in `beforeSend`.
 
 The value of a parameter named like a secret (`token`, `api_key`, `password`,
 `signature`…) becomes `[Filtered]`, in the path and in the referrer: a stored
