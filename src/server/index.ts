@@ -4,6 +4,7 @@ import { newSpanId, uuidv4 } from '../ids.js';
 import { sendHeartbeat } from '../heartbeat.js';
 import { deliver } from '../transport.js';
 import type { ArgosEvent, InitOptions, Props } from '../types.js';
+import { aiVisitFrom, type IncomingRequest } from './ai.js';
 import {
   markLog,
   markTransaction,
@@ -13,6 +14,7 @@ import {
 } from './probes.js';
 import { spineFrom, type HeaderSource, type Spine } from './spine.js';
 
+export type { IncomingRequest } from './ai.js';
 export { spineFrom, parseBaggage, type Spine, type HeaderSource } from './spine.js';
 
 /** The monitor schedule is minute-granular: a beat can never promise less than
@@ -51,6 +53,27 @@ const warnings = processState<WarningState>('argos.server.warnings', {
   seen: new Set(),
 });
 
+// What one flush may take before it gives up: it can hold a serverless function open.
+const LONGEST_FLUSH_MS = 60_000;
+const REQUEST_TIMEOUT_MS = 10_000;
+
+// Ingest takes 1000 events or 1 MiB per request.
+const BATCH_EVENTS = 1_000;
+const BATCH_BYTES = 900_000;
+
+/** Kept for the next flush when ingest is out of reach; the oldest go first. */
+const KEPT_EVENTS = 1_000;
+
+/** How many events from the start fit one request; one over the budget goes alone. */
+function fitting(events: ArgosEvent[]): number {
+  let bytes = 0;
+  const over = events.findIndex((event, index) => {
+    bytes += new TextEncoder().encode(JSON.stringify(event)).length + 1;
+    return index > 0 && (index >= BATCH_EVENTS || bytes > BATCH_BYTES);
+  });
+  return over === -1 ? events.length : over;
+}
+
 /**
  * The server half. It sends product events that happened where no browser was
  * looking — an invoice charged, a quota consumed, a job that finished — and it
@@ -72,6 +95,8 @@ export class ArgosServer {
   private readonly log: Log | undefined;
   private readonly probes: readonly string[];
   private pending: ArgosEvent[] = [];
+  private readonly flushing = new Set<Promise<boolean>>();
+  private busyUntil = 0;
   private beatTimer?: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
   private ownsBeat = false;
@@ -104,12 +129,13 @@ export class ArgosServer {
 
   private watchWarnings(): void {
     // Edge runtimes have no process.on; init must not throw there.
-    const proc = (globalThis as { process?: { on?: unknown } }).process;
+    // Read through a variable: Next warns at build about a literal `process.on`.
+    const proc = (globalThis as { process?: Partial<NodeJS.Process> }).process;
     if (typeof proc?.on !== 'function') return;
     warnings.report = this.reportWarning;
     if (warnings.listening) return;
     warnings.listening = true;
-    process.on('warning', (warning: NodeWarning) => {
+    proc.on('warning', (warning: NodeWarning) => {
       warnings.report?.(warning);
     });
   }
@@ -203,6 +229,34 @@ export class ArgosServer {
     return spine ? new Visit(this, spine) : undefined;
   }
 
+  /**
+   * Queues the visit when the request comes from an AI agent (ChatGPT-User,
+   * ClaudeBot…), which reads the HTML and rarely runs the browser SDK. Returns
+   * whether it did, so a caller flushes only then. Never throws: it runs inside
+   * the app's own request.
+   */
+  aiVisit(request: IncomingRequest, options: { status?: number } = {}): boolean {
+    let visit;
+    try {
+      visit = aiVisitFrom(request);
+    } catch {
+      this.log?.('ai visit: not a request it can read');
+    }
+    if (!visit) return false;
+    const event: ArgosEvent = {
+      event_id: uuidv4(),
+      event_time: new Date().toISOString(),
+      kind: 'ai_visit',
+      name: 'ai_visit',
+      environment: this.environment,
+      platform: 'server',
+      props: { ...visit, ...(options.status !== undefined && { status: options.status }) },
+    };
+    if (this.release) event.release = this.release;
+    this.accept(event);
+    return true;
+  }
+
   /** Whether a request path (query ignored) is one of the `probes` globs. */
   isProbe(path: string): boolean {
     return matchesProbe(this.probes, path);
@@ -221,6 +275,13 @@ export class ArgosServer {
 
   /** @internal — a Visit hands its finished events here. */
   accept(event: ArgosEvent): void {
+    try {
+      JSON.stringify(event);
+    } catch {
+      // A BigInt or a circular object: kept, it would lose every event sent with it.
+      this.log?.(`drop ${event.name}: its props are not JSON`);
+      return;
+    }
     this.log?.(`queue ${event.kind} ${event.name}`);
     this.pending.push(event);
   }
@@ -228,21 +289,76 @@ export class ArgosServer {
   /**
    * Sends what has been collected. A server has no page-hide to flush on, so
    * this is explicit: call it before the response, or on an interval, or at
-   * the end of a job. Returns whether the batch was delivered — a caller that
-   * cares can decide to retry, and one that does not can ignore it.
+   * the end of a job. Returns whether everything collected so far was
+   * delivered, also what another flush is still sending. What could not be
+   * delivered because ingest was busy or out of reach is kept, up to 1000
+   * events, and goes with the next `flush()`; what ingest refused is dropped.
    */
   async flush(): Promise<boolean> {
-    const batch = this.pending;
-    if (batch.length === 0) return true;
+    const giveUpAt = Date.now() + LONGEST_FLUSH_MS;
+    const others = [...this.flushing];
+    const mine = this.drain(giveUpAt).finally(() => this.flushing.delete(mine));
+    this.flushing.add(mine);
+    const delivered = await mine;
+    if (others.length === 0) return delivered;
+    // Bounded: an edge runtime can cancel the request that started another
+    // flush, and its promise then never settles.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settled = await Promise.race([
+      Promise.all(others),
+      new Promise<boolean[]>((resolve) => {
+        timer = setTimeout(resolve, Math.max(0, giveUpAt - Date.now()), [false]);
+      }),
+    ]);
+    clearTimeout(timer);
+    return delivered && settled.every(Boolean);
+  }
+
+  private async drain(giveUpAt: number): Promise<boolean> {
+    if (this.pending.length === 0) return true;
+    const waiting = this.pending;
     this.pending = [];
-    const delivered = await deliver(
-      eventsUrl(this.endpoint),
-      this.endpoint.publicKey,
-      () => JSON.stringify({ sent_at: new Date().toISOString(), events: batch }),
-      this.log,
+    let all = true;
+    while (waiting.length > 0) {
+      if (Date.now() < this.busyUntil || Date.now() >= giveUpAt) {
+        this.keep(waiting);
+        return false;
+      }
+      const batch = waiting.splice(0, fitting(waiting));
+      let busy = false as boolean;
+      const delivered = await deliver(
+        eventsUrl(this.endpoint),
+        this.endpoint.publicKey,
+        () => JSON.stringify({ sent_at: new Date().toISOString(), events: batch }),
+        this.log,
+        {
+          requestTimeoutMs: REQUEST_TIMEOUT_MS,
+          onRetry: (delayMs, { status }) => {
+            busy = true;
+            const next = Date.now() + delayMs;
+            // Every flush respects it, not only the one that was told.
+            if (status === 429) this.busyUntil = next;
+            return next <= giveUpAt;
+          },
+        },
+      );
+      this.log?.(`flush ${String(batch.length)}: ${delivered ? 'delivered' : 'failed'}`);
+      all &&= delivered;
+      if (delivered || !busy) continue;
+      this.keep([...batch, ...waiting]);
+      return false;
+    }
+    return all;
+  }
+
+  /** Back in the queue, by age. Ingest drops a repeat by its `event_id`. */
+  private keep(events: ArgosEvent[]): void {
+    const queue = [...events, ...this.pending].sort((a, b) =>
+      a.event_time < b.event_time ? -1 : Number(a.event_time > b.event_time),
     );
-    this.log?.(`flush ${String(batch.length)}: ${delivered ? 'delivered' : 'failed'}`);
-    return delivered;
+    const extra = Math.max(0, queue.length - KEPT_EVENTS);
+    if (extra > 0) this.log?.(`drop ${String(extra)} oldest: ingest has been out of reach`);
+    this.pending = queue.slice(extra);
   }
 
   /** @internal */

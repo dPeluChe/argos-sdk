@@ -8,8 +8,8 @@ export default defineConfig([
     entry: ['src/index.ts', 'src/server/index.ts'],
     format: ['esm', 'cjs'],
     dts: true,
-    // The CLI and agents builds write into dist/cli and dist/agents in parallel; never wipe them here.
-    clean: ['!cli/**', '!agents/**'],
+    // `npm run build` empties dist first: here, tsup deletes the .d.ts the builds next to it just wrote.
+    clean: false,
     treeshake: true,
     sourcemap: true,
     target: 'es2022',

@@ -40,7 +40,17 @@ export interface DeprecationEvent extends EventBase {
   span_id?: string;
 }
 
-export type ArgosEvent = ProductEvent | DeprecationEvent;
+/** An AI agent reading a page, seen by the server that answered it. It has no
+ *  session: most agents never run the browser SDK. */
+export interface AIVisitEvent extends EventBase {
+  kind: 'ai_visit';
+  session_id?: undefined;
+  anon_id?: undefined;
+  trace_id?: undefined;
+  span_id?: undefined;
+}
+
+export type ArgosEvent = ProductEvent | DeprecationEvent | AIVisitEvent;
 
 export interface EventBatch {
   sent_at: string;

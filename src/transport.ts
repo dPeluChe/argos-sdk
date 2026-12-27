@@ -54,8 +54,8 @@ export interface Limits {
   signal?: AbortSignal;
   /** Cuts a request that has not answered in this long; a retry may follow. */
   requestTimeoutMs?: number;
-  /** Called when an attempt failed and another one is coming. */
-  onRetry?: () => void;
+  /** Called when an attempt failed and another one is coming; `false` gives up instead. */
+  onRetry?: (delayMs: number, failed: Attempt) => unknown;
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -127,8 +127,9 @@ export async function deliver(
   publicKey: string,
   body: Body,
   log?: Log,
+  limits?: Limits,
 ): Promise<boolean> {
-  return arrived(await send(url, publicKey, body, log, false));
+  return arrived(await send(url, publicKey, body, log, false, limits));
 }
 
 /** Like `deliver`, resolving the parsed JSON answer (null when it had none) or `false`. */
@@ -164,8 +165,8 @@ async function send(
     if (arrived(result)) return result;
     const plan = planRetry(result, attempt);
     if (!plan.retry || limits?.signal?.aborted) return result;
+    if (limits?.onRetry?.(plan.delayMs, result) === false) return result;
     log?.(`retry ${String(attempt + 1)} in ${String(plan.delayMs)}ms`);
-    limits?.onRetry?.();
     await sleep(plan.delayMs, limits?.signal);
   }
 }

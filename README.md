@@ -293,6 +293,12 @@ export async function POST(request: Request) {
 }
 ```
 
+`flush()` resolves `true` when everything collected so far was delivered, also
+what another `flush()` was sending, and takes about a minute at most. When Argos
+is busy or out of reach it resolves `false` and keeps up to 1000 events for the
+next `flush()`, so an order is not lost to a short outage; a process that ends
+before then loses them. It never rejects.
+
 `initServer` takes `debug: true` too, and then logs each request's visit (or
 why there was none), each flush's result and the startup heartbeat's.
 
@@ -308,6 +314,75 @@ nothing.
 ```ts
 const argos = initServer({ dsn: process.env.ARGOS_DSN, deprecations: true });
 ```
+
+### Visits of AI agents
+
+ChatGPT, Claude, Perplexity and the crawlers behind them read the HTML and most
+never run the browser SDK, so only the server that answers can see them.
+`aiVisit()` looks at one request and queues the visit when it comes from one of
+them; for anybody else it does nothing and returns `false`. It never throws.
+Needs Argos 0.17 or newer: an older one refuses these events without an error.
+
+```ts
+// Next.js: middleware.ts (Next 16: proxy.ts, with `export function proxy`)
+import { NextResponse, type NextFetchEvent, type NextRequest } from 'next/server';
+import { initServer } from '@argos/browser/server';
+
+// initServer throws without a DSN: a preview without the variable must still answer.
+const dsn = process.env.ARGOS_DSN;
+const argos = dsn ? initServer({ dsn, heartbeat: false }) : undefined;
+
+export function middleware(request: NextRequest, event: NextFetchEvent) {
+  if (argos?.aiVisit(request)) event.waitUntil(argos.flush());
+  return NextResponse.next();
+}
+```
+
+```ts
+// Cloudflare Pages: functions/_middleware.ts, for a static landing. `heartbeat:
+// false` because a Worker cannot send anything before its first request.
+import { initServer } from '@argos/browser/server';
+
+export const onRequest: PagesFunction<{ ARGOS_DSN?: string }> = async (context) => {
+  const response = await context.next();
+  const dsn = context.env.ARGOS_DSN;
+  if (!dsn) return response;
+  const argos = initServer({ dsn, heartbeat: false });
+  if (argos.aiVisit(context.request, { status: response.status })) {
+    context.waitUntil(argos.flush());
+  }
+  return response;
+};
+```
+
+```ts
+// Express, before the routes
+app.use((req, res, next) => {
+  res.on('finish', () => {
+    if (argos?.aiVisit(req, { status: res.statusCode })) void argos.flush();
+  });
+  next();
+});
+```
+
+- What is sent: the path without its query, the user agent, the `Signature-Agent`
+  header when there is one, and the status you pass. Never the address.
+- Only `GET`, and never scripts, styles, images, fonts, `robots.txt`, XML (a
+  sitemap, a feed) or `/_next/`.
+- Next's middleware runs before the page, so it has no status to pass: those
+  visits do not say whether the agent got an error. The other two do.
+- Argos names the agent and says what it reads for (to answer a person, to feed
+  a search or to train a model), so a new bot of a known vendor needs no update
+  here. A user agent is a claim anybody can copy: read these as visits that say
+  they are ChatGPT.
+- The cloud browsers of ChatGPT and Google do run the browser SDK. Argos counts
+  those page views apart, as `browser_visits`, and files the session as
+  automation.
+- An agent that drives the person's own browser (Claude in Chrome, Comet) looks
+  like that person. Nothing here tells them apart.
+- Not needed where Argos already receives every request of the app with its user
+  agent (Sentry transactions or OTLP spans, unsampled): it reads the agent from
+  there. With both, a visit counts twice.
 
 ### Healthchecks
 

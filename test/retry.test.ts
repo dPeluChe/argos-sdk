@@ -147,6 +147,18 @@ describe('deliver', () => {
     await vi.advanceTimersByTimeAsync(2_000);
     await expect(sent).resolves.toBe(true);
   });
+
+  it('gives up at once when the caller will not wait that long', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok(429, { 'Retry-After': '3600' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const onRetry = vi.fn((delayMs: number) => delayMs < 60_000);
+
+    await expect(deliver(URL_, 'key', '{}', undefined, { onRetry })).resolves.toBe(false);
+
+    expect(onRetry).toHaveBeenCalledWith(3_600_000, expect.objectContaining({ status: 429 }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('builds the body again on each attempt, so a retry carries a fresh sent_at', async () => {
     vi.useFakeTimers();
     const fetchMock = vi

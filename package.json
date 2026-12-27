@@ -16,19 +16,34 @@
   },
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./server": {
-      "types": "./dist/server/index.d.ts",
-      "import": "./dist/server/index.js",
-      "require": "./dist/server/index.cjs"
+      "import": {
+        "types": "./dist/server/index.d.ts",
+        "default": "./dist/server/index.js"
+      },
+      "require": {
+        "types": "./dist/server/index.d.cts",
+        "default": "./dist/server/index.cjs"
+      }
     },
     "./agents": {
-      "types": "./dist/agents/index.d.ts",
-      "import": "./dist/agents/index.js",
-      "require": "./dist/agents/index.cjs"
+      "import": {
+        "types": "./dist/agents/index.d.ts",
+        "default": "./dist/agents/index.js"
+      },
+      "require": {
+        "types": "./dist/agents/index.d.cts",
+        "default": "./dist/agents/index.cjs"
+      }
     }
   },
   "scripts": {
@@ -36,7 +51,7 @@
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.types.json",
     "test": "vitest run",
-    "build": "tsup",
+    "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsup && node scripts/exports-check.mjs",
     "prepare": "npm run build",
     "check": "npm run lint && npm run typecheck && npm run test && npm run build && npm run size",
     "size": "node scripts/size-budget.mjs",
