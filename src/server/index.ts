@@ -53,6 +53,9 @@ const warnings = processState<WarningState>('argos.server.warnings', {
   seen: new Set(),
 });
 
+// An hour of Retry-After would hold a serverless function open, once per flush.
+const LONGEST_WAIT_MS = 60_000;
+
 /**
  * The server half. It sends product events that happened where no browser was
  * looking — an invoice charged, a quota consumed, a job that finished — and it
@@ -271,6 +274,7 @@ export class ArgosServer {
       this.endpoint.publicKey,
       () => JSON.stringify({ sent_at: new Date().toISOString(), events: batch }),
       this.log,
+      { maxDelayMs: LONGEST_WAIT_MS },
     );
     this.log?.(`flush ${String(batch.length)}: ${delivered ? 'delivered' : 'failed'}`);
     return delivered;

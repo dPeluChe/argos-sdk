@@ -44,10 +44,8 @@ export class Outbox {
   save(events: readonly ArgosEvent[]): void {
     if (events.length === 0) return;
     if (this.append(events)) return;
-    const merged = [...this.read(), ...events];
-    const kept = merged.slice(-MAX_EVENTS);
     try {
-      this.store.set(OUTBOX, JSON.stringify(kept));
+      this.store.set(OUTBOX, JSON.stringify(this.kept([...this.read(), ...events])));
     } catch {
       // This is the one thing the SDK writes that is large enough to hit a
       // quota. Failing to keep the events is a loss; throwing while a page is
@@ -90,20 +88,24 @@ export class Outbox {
     if (!raw) return [];
     try {
       const parsed: unknown = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      const cutoff = this.now() - MAX_AGE_MS;
-      return parsed
-        .filter((event): event is ArgosEvent => usable(event, cutoff))
-        .slice(-MAX_EVENTS);
+      return Array.isArray(parsed) ? this.kept(parsed) : [];
     } catch {
       // A half-written or foreign value is not a queue. Losing it beats
       // throwing on a page that only wanted to send a pageview.
       return [];
     }
   }
+
+  /** Recent, each once (a batch may be written down more than once), newest at the cap. */
+  private kept(events: unknown[]): ArgosEvent[] {
+    const cutoff = this.now() - MAX_AGE_MS;
+    const byId = new Map<string, ArgosEvent>();
+    for (const event of events) if (usable(event, cutoff)) byId.set(event.event_id, event);
+    return [...byId.values()].slice(-MAX_EVENTS);
+  }
 }
 
-function usable(event: unknown, cutoff: number): boolean {
+function usable(event: unknown, cutoff: number): event is ArgosEvent {
   if (typeof event !== 'object' || event === null) return false;
   const time = (event as { event_time?: unknown }).event_time;
   const id = (event as { event_id?: unknown }).event_id;

@@ -54,6 +54,10 @@ export interface Limits {
   signal?: AbortSignal;
   /** Cuts a request that has not answered in this long; a retry may follow. */
   requestTimeoutMs?: number;
+  /** Gives up instead of waiting longer than this for the next attempt. */
+  maxDelayMs?: number;
+  /** Called when an attempt failed and another one is coming. */
+  onRetry?: () => void;
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -78,7 +82,7 @@ async function post(
   read = false,
   limits?: Limits,
 ): Promise<Attempt> {
-  const cancel = limits ? new AbortController() : undefined;
+  const cancel = limits?.signal || limits?.requestTimeoutMs ? new AbortController() : undefined;
   const abort = (): void => cancel?.abort();
   const timer = limits?.requestTimeoutMs ? setTimeout(abort, limits.requestTimeoutMs) : undefined;
   limits?.signal?.addEventListener('abort', abort, { once: true });
@@ -125,8 +129,9 @@ export async function deliver(
   publicKey: string,
   body: Body,
   log?: Log,
+  limits?: Limits,
 ): Promise<boolean> {
-  return arrived(await send(url, publicKey, body, log, false));
+  return arrived(await send(url, publicKey, body, log, false, limits));
 }
 
 /** Like `deliver`, resolving the parsed JSON answer (null when it had none) or `false`. */
@@ -162,7 +167,9 @@ async function send(
     if (arrived(result)) return result;
     const plan = planRetry(result, attempt);
     if (!plan.retry || limits?.signal?.aborted) return result;
+    if (plan.delayMs > (limits?.maxDelayMs ?? Infinity)) return result;
     log?.(`retry ${String(attempt + 1)} in ${String(plan.delayMs)}ms`);
+    limits?.onRetry?.();
     await sleep(plan.delayMs, limits?.signal);
   }
 }
@@ -184,6 +191,8 @@ export class Transport {
   private timer: ReturnType<typeof setInterval> | undefined;
   private running = false;
   private queue: Promise<void> = Promise.resolve();
+  /** The batch between two attempts, in neither the buffer nor the outbox until `kept`. */
+  private retrying: { batch: ArgosEvent[]; kept: boolean } | undefined;
   /** Cumulative, never reset: a broken endpoint should stay visible in the data. */
   dropped = 0;
   private reported = 0;
@@ -254,7 +263,12 @@ export class Transport {
       const batch = this.buffer.splice(0, fitting(this.buffer, 0, most));
       const { url, publicKey, log } = this.config;
       log?.(`flush ${String(batch.length)} via fetch`);
-      const last = await send(url, publicKey, () => encode(batch), log, false);
+      const last = await send(url, publicKey, () => encode(batch), log, false, {
+        onRetry: () => {
+          this.retrying ??= { batch, kept: false };
+        },
+      });
+      this.retrying = undefined;
       if (arrived(last)) continue;
       if (last.status === 413 && batch.length > 1) {
         // Only one of them may be the problem.
@@ -273,7 +287,8 @@ export class Transport {
       // rest of the buffer in memory and looping would spend the visitor's
       // battery on a network that is not there; it waits on disk for the next
       // visit instead. Resending later is free -- ingest deduplicates on the
-      // event's own id and time.
+      // event's own id and time. Saved even if a hidden tab already did: another
+      // tab may have taken that copy, and the outbox drops repeats.
       this.save([...batch, ...this.buffer.splice(0, this.buffer.length)]);
       break;
     }
@@ -292,6 +307,11 @@ export class Transport {
    * `Access-Control-Allow-Origin: *` fails, and the batch is silently dropped.
    */
   flushOnUnload(): void {
+    if (this.retrying && !this.retrying.kept) {
+      // Its next attempt may never run. If it does, ingest drops the duplicate.
+      this.save(this.retrying.batch);
+      this.retrying.kept = true;
+    }
     const all = this.buffer.splice(0, this.buffer.length);
     const url = `${this.config.url}?argos_key=${encodeURIComponent(this.config.publicKey)}`;
     for (const batch of chunkForUnload(all, this.config.maxBatchSize)) {
@@ -323,6 +343,7 @@ export class Transport {
   }
 
   private save(events: ArgosEvent[]): void {
+    if (events.length === 0) return;
     this.config.log?.(`outbox kept ${String(events.length)}`);
     this.config.outbox?.save(events);
   }
