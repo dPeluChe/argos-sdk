@@ -65,9 +65,12 @@ export interface IdentifyPayload {
 export interface AutoPageviewOptions {
   /**
    * Query parameters that do not identify a page. Replaces the built-in list of
-   * campaign and click ids; `utm_*` is always ignored on top of it.
+   * campaign and click ids; `utm_*` is always ignored on top of it. To add to
+   * the list, use `extraIgnoreParams`.
    */
   ignoreParams?: string[];
+  /** Query parameters ignored on top of the built-in list, or of `ignoreParams`. */
+  extraIgnoreParams?: readonly string[];
   /** Make the hash part of the page identity, for hash-based routers. Off by default. */
   hashMode?: boolean;
   /**
@@ -106,6 +109,12 @@ export interface InitOptions {
   maxBufferSize?: number;
   /** Emit a `pageview` on load and on SPA navigation. Off by default. */
   autoPageviews?: boolean | AutoPageviewOptions;
+  /**
+   * URL parameters of this app whose value is private (`folio`, `rfc`). They go
+   * out as `[Filtered]`, like `token` or `password` always do, in pages, referrers
+   * and the errors that pass through `argosBeforeSend`. Case, `-` and `_` are ignored.
+   */
+  secretParams?: readonly string[];
   /** Emit one `web_vital` event per metric on page hide. On by default; `false` turns it off. */
   webVitals?: boolean;
   /**

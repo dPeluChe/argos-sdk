@@ -1,3 +1,4 @@
+import { isAppSecret } from './secrets.js';
 import type { Props } from './types.js';
 
 const CAMPAIGN_PARAMS = [
@@ -32,6 +33,7 @@ export function campaignProps(search: string): Props {
   const params = new URLSearchParams(search);
   const props: Props = {};
   for (const name of CAMPAIGN_PARAMS) {
+    if (isAppSecret(name)) continue;
     const value = param(params, name);
     if (value !== undefined) props[name] = value;
   }

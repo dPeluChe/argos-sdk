@@ -47,6 +47,18 @@ describe('pageKey', () => {
   it('replaces the built-in ignore list but never the utm_ prefix', () => {
     expect(key('?ref=a&mine=b&utm_id=c', '', { ignoreParams: ['mine'] })).toBe('/checkout?ref=a');
   });
+
+  it('adds to the list in force with extraIgnoreParams', () => {
+    const search = '?ref=a&mine=b&page=2&gclid=x';
+    expect(key(search, '', { extraIgnoreParams: ['mine'] })).toBe('/checkout?page=2');
+    expect(key(search, '', { ignoreParams: ['page'], extraIgnoreParams: ['mine'] })).toBe(
+      '/checkout?gclid=x&ref=a',
+    );
+    expect(key(search, '', { extraIgnoreParams: 'mine' })).toBe('/checkout?page=2');
+    for (const odd of [null, true, 5, {}]) {
+      expect(key(search, '', { extraIgnoreParams: odd })).toBe('/checkout?mine=b&page=2');
+    }
+  });
 });
 
 describe('PageviewTracker', () => {

@@ -552,7 +552,8 @@ The wire contract is in [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md#agent-teleme
 | `flushIntervalMs` | `5000`       |                                                              |
 | `maxBatchSize`    | `50`         | Also the trigger for an immediate flush                      |
 | `maxBufferSize`   | `1000`       | Past this the oldest events are dropped and counted          |
-| `autoPageviews`   | `false`      | `true` or `{ ignoreParams, hashMode }` — see below           |
+| `autoPageviews`   | `false`      | `true` or an object of options — see below                   |
+| `secretParams`    | `[]`         | URL parameters whose value is private — see below            |
 | `webVitals`       | `true`       | One `web_vital` event per metric, on page hide               |
 | `engagement`      | `true`       | `page_engagement` events: engaged time per page — see below  |
 | `autoClicks`      | `false`      | Track elements marked `data-argos-event` — see below         |
@@ -613,15 +614,40 @@ a login…) is sent as `[Filtered]`, there, in the referrer and in a link inside
 A `replaceState` that only rewrites campaign parameters is therefore the same
 page, not a second pageview.
 
-| Option         | Default   | Notes                                                              |
-| -------------- | --------- | ------------------------------------------------------------------ |
-| `ignoreParams` | click ids | Replaces the built-in list; `utm_*` is always ignored on top of it |
-| `hashMode`     | `false`   | Make the hash part of the identity, for hash-based routers         |
-| `settleMs`     | `300`     | Quiet time before a navigation is reported; `0` reports each one   |
+| Option              | Default   | Notes                                                              |
+| ------------------- | --------- | ------------------------------------------------------------------ |
+| `extraIgnoreParams` | `[]`      | Parameters to ignore besides the built-in list                     |
+| `ignoreParams`      | click ids | Replaces the built-in list; `utm_*` is always ignored on top of it |
+| `hashMode`          | `false`   | Make the hash part of the identity, for hash-based routers         |
+| `settleMs`          | `300`     | Quiet time before a navigation is reported; `0` reports each one   |
+
+Ignoring a parameter only says it is the same page: an error still carries the
+whole URL. To hide a value, use `secretParams`.
 
 `close()` restores the original `pushState` and `replaceState`. Calling `init()`
 again on the same page (React StrictMode, hot reload) does not count it twice,
 and neither does a manual `pageview()` for the page already reported.
+
+### Private URL parameters
+
+Argos knows that `token` or `password` are secrets; it cannot know that your
+`folio` is private. Name yours:
+
+```ts
+init({ dsn, autoPageviews: true, secretParams: ['folio', 'rfc'] });
+Sentry.init({ dsn, beforeSend: argosBeforeSend });
+```
+
+Their value goes out as `[Filtered]` in page paths, referrers and, through
+`argosBeforeSend`, in the URL, `Referer`, breadcrumbs (console output included)
+and script names of an error, also while consent is pending. A campaign parameter
+you name (`ref`) is left out of the attribution. With `autoPageviews` two folios
+are still two pageviews, under one path.
+
+Not covered: the text of an error message or of a `deprecation`, the `extra` and
+`contexts` of an error, the page title, what you pass to `track()`, a value in the
+path itself (`/orders/A-91`), traces, and errors captured before `init()`, which
+only lose the names Argos knows.
 
 ### Engaged time
 

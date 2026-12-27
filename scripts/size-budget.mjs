@@ -37,10 +37,11 @@ import { dirname, resolve } from 'node:path';
 // Secrets taken out of the URLs that are sent (nested links, login codes): +1.5 KB raw / +0.6 KB gzip.
 // Batches split by bytes, an unencodable or refused event dropped alone, answers read to
 // their end: +1.5 KB raw / +0.5 KB gzip, so a heavy page cannot block its own queue.
+// The URLs of an error masked before it leaves, and the app's own private parameters: +2.4 KB raw / +0.8 KB gzip.
 // Limits are the measured size plus about 2%.
 const BUDGETS = [
-  { entry: 'dist/index.js', maxRawBytes: 62_800, maxGzipBytes: 19_500 },
-  { entry: 'dist/index.cjs', maxRawBytes: 63_100, maxGzipBytes: 18_900 },
+  { entry: 'dist/index.js', maxRawBytes: 66_500, maxGzipBytes: 20_650 },
+  { entry: 'dist/index.cjs', maxRawBytes: 66_800, maxGzipBytes: 19_980 },
 ];
 
 const IMPORT = /from\s*['"](\.[^'"]+)['"]/g;
