@@ -4,6 +4,7 @@ import { newSpanId, uuidv4 } from '../ids.js';
 import { sendHeartbeat } from '../heartbeat.js';
 import { deliver } from '../transport.js';
 import type { ArgosEvent, InitOptions, Props } from '../types.js';
+import { aiVisitFrom, type IncomingRequest } from './ai.js';
 import {
   markLog,
   markTransaction,
@@ -13,6 +14,7 @@ import {
 } from './probes.js';
 import { spineFrom, type HeaderSource, type Spine } from './spine.js';
 
+export type { IncomingRequest } from './ai.js';
 export { spineFrom, parseBaggage, type Spine, type HeaderSource } from './spine.js';
 
 /** The monitor schedule is minute-granular: a beat can never promise less than
@@ -201,6 +203,28 @@ export class ArgosServer {
         : 'no visit: request lacks traceparent or argos baggage',
     );
     return spine ? new Visit(this, spine) : undefined;
+  }
+
+  /**
+   * Queues the visit when the request comes from an AI agent (ChatGPT-User,
+   * ClaudeBot…), which reads the HTML and never runs the browser SDK. Returns
+   * whether it did, so a caller flushes only then.
+   */
+  aiVisit(request: IncomingRequest, options: { status?: number } = {}): boolean {
+    const visit = aiVisitFrom(request);
+    if (!visit) return false;
+    const event: ArgosEvent = {
+      event_id: uuidv4(),
+      event_time: new Date().toISOString(),
+      kind: 'ai_visit',
+      name: 'ai_visit',
+      environment: this.environment,
+      platform: 'server',
+      props: { ...visit, ...(options.status !== undefined && { status: options.status }) },
+    };
+    if (this.release) event.release = this.release;
+    this.accept(event);
+    return true;
   }
 
   /** Whether a request path (query ignored) is one of the `probes` globs. */

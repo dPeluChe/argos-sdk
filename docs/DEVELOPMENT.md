@@ -32,7 +32,7 @@ src/
   heartbeat.ts    startup heartbeat, Sentry detection, outdated-SDK notice
   sentry.ts       argosBeforeSend and correlate()
   debug.ts        the [argos] console logger
-  server/         @argos/browser/server: initServer, visit(), spineFrom()
+  server/         @argos/browser/server: initServer, visit(), aiVisit(), spineFrom()
   agents/         @argos/browser/agents: initAgents, turn(), OTLP/JSON encoding
   cli/            argos-sourcemaps
 test/

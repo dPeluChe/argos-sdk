@@ -29,7 +29,7 @@ export type HeaderSource =
 
 const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/;
 
-function header(source: HeaderSource, name: string): string | undefined {
+export function header(source: HeaderSource, name: string): string | undefined {
   if ('get' in source && typeof source.get === 'function') {
     return (source.get as (key: string) => string | null | undefined)(name) ?? undefined;
   }

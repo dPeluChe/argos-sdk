@@ -309,6 +309,58 @@ nothing.
 const argos = initServer({ dsn: process.env.ARGOS_DSN, deprecations: true });
 ```
 
+### Visits of AI agents
+
+ChatGPT, Claude, Perplexity and the crawlers behind them read the HTML and never
+run the browser SDK, so only the server that answers can see them. `aiVisit()`
+looks at one request and queues the visit when it comes from one of them; for
+anybody else it does nothing and returns `false`.
+
+```ts
+// Next.js: middleware.ts (Next 16: proxy.ts, with `export function proxy`)
+import { NextResponse, type NextFetchEvent, type NextRequest } from 'next/server';
+import { initServer } from '@argos/browser/server';
+
+const argos = initServer({ dsn: process.env.ARGOS_DSN, heartbeat: false });
+
+export function middleware(request: NextRequest, event: NextFetchEvent) {
+  if (argos.aiVisit(request)) event.waitUntil(argos.flush());
+  return NextResponse.next();
+}
+
+// Cloudflare Pages: functions/_middleware.ts, for a static landing. `heartbeat:
+// false` because a Worker cannot send anything before its first request.
+export const onRequest = async (context) => {
+  const argos = initServer({ dsn: context.env.ARGOS_DSN, heartbeat: false });
+  const response = await context.next();
+  if (argos.aiVisit(context.request, { status: response.status })) {
+    context.waitUntil(argos.flush());
+  }
+  return response;
+};
+
+// Express
+app.use((req, res, next) => {
+  res.on('finish', () => {
+    if (argos.aiVisit(req, { status: res.statusCode })) void argos.flush();
+  });
+  next();
+});
+```
+
+- What is sent: the path without its query, the user agent, the `Signature-Agent`
+  header when there is one, and the status you pass. Never the address.
+- Only `GET`, and never scripts, styles, images or fonts.
+- Argos names the agent and says what it reads for (to answer a person, to feed
+  a search or to train a model), so a new bot of a known vendor needs no update
+  here. A user agent is a claim anybody can copy: read these as visits that say
+  they are ChatGPT.
+- An agent that drives the person's own browser (Claude in Chrome, Comet) looks
+  like that person. Nothing here tells them apart.
+- Not needed where Argos already receives every request of the app with its user
+  agent (Sentry transactions or OTLP spans, unsampled): it reads the agent from
+  there. With both, a visit counts twice.
+
 ### Healthchecks
 
 A liveness probe (Docker's `curl`, `kube-probe`, a load balancer) is a request
