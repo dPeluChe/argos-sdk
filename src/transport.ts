@@ -54,10 +54,8 @@ export interface Limits {
   signal?: AbortSignal;
   /** Cuts a request that has not answered in this long; a retry may follow. */
   requestTimeoutMs?: number;
-  /** Gives up instead of waiting longer than this for the next attempt. */
-  maxDelayMs?: number;
-  /** Called when an attempt failed and another one is coming. */
-  onRetry?: () => void;
+  /** Called when an attempt failed and another one is coming; `false` gives up instead. */
+  onRetry?: (delayMs: number) => unknown;
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -167,9 +165,8 @@ async function send(
     if (arrived(result)) return result;
     const plan = planRetry(result, attempt);
     if (!plan.retry || limits?.signal?.aborted) return result;
-    if (plan.delayMs > (limits?.maxDelayMs ?? Infinity)) return result;
+    if (limits?.onRetry?.(plan.delayMs) === false) return result;
     log?.(`retry ${String(attempt + 1)} in ${String(plan.delayMs)}ms`);
-    limits?.onRetry?.();
     await sleep(plan.delayMs, limits?.signal);
   }
 }

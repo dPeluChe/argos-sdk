@@ -148,14 +148,14 @@ describe('deliver', () => {
     await expect(sent).resolves.toBe(true);
   });
 
-  it('gives up at once when told to wait longer than the caller can', async () => {
+  it('gives up at once when the caller will not wait that long', async () => {
     const fetchMock = vi.fn().mockResolvedValue(ok(429, { 'Retry-After': '3600' }));
     vi.stubGlobal('fetch', fetchMock);
+    const onRetry = vi.fn((delayMs: number) => delayMs < 60_000);
 
-    await expect(deliver(URL_, 'key', '{}', undefined, { maxDelayMs: 60_000 })).resolves.toBe(
-      false,
-    );
+    await expect(deliver(URL_, 'key', '{}', undefined, { onRetry })).resolves.toBe(false);
 
+    expect(onRetry).toHaveBeenCalledWith(3_600_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

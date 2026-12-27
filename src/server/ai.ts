@@ -21,9 +21,12 @@ export interface AIVisitProps {
 const AI_AGENT =
   /openai|oai-|chatgpt|gptbot|claude|anthropic|perplexity|mistralai|cohere|deepseek|bytespider|ccbot|duckassist|applebot|amazonbot|amzn-|google-(?:agent|gemini|notebooklm|cloudvertex)|meta-(?:external(?:agent|fetcher)|webindexer)|[a-z]-user\/\d/i;
 
-// Assets, and what a crawler reads around the pages.
+// A person in the desktop app of a vendor: `Claude/1.0 Chrome/138 Electron/37`.
+const DESKTOP_APP = /\bElectron\/\d/i;
+
+// Assets, and what a crawler reads around the pages (sitemaps and feeds are XML).
 const NOT_A_PAGE =
-  /^\/(?:_next\/|robots\.txt$|sitemap[^/]*\.xml$)|\.(?:m?js|css|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|mp4|webm)$/i;
+  /^\/(?:_next\/|robots\.txt$)|\.(?:m?js|css|map|xml|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|mp4|webm)$/i;
 
 const MAX_USER_AGENT = 256;
 const MAX_SIGNATURE_AGENT = 128;
@@ -40,7 +43,11 @@ export function aiVisitFrom(request: IncomingRequest): AIVisitProps | undefined 
   const userAgent = header(request.headers, 'user-agent') ?? '';
   // Agents that drive a real browser look like Chrome and sign their requests.
   const signed = header(request.headers, 'signature-agent')?.trim();
-  if (!signed && !AI_AGENT.test(userAgent.slice(0, MAX_USER_AGENT))) return undefined;
+  if (
+    !signed &&
+    (!AI_AGENT.test(userAgent.slice(0, MAX_USER_AGENT)) || DESKTOP_APP.test(userAgent))
+  )
+    return undefined;
   const url = request.originalUrl ?? request.url;
   if (!url) return undefined;
   const path = pathOf(String(url));

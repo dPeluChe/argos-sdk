@@ -53,8 +53,26 @@ const warnings = processState<WarningState>('argos.server.warnings', {
   seen: new Set(),
 });
 
-// An hour of Retry-After would hold a serverless function open, once per flush.
-const LONGEST_WAIT_MS = 60_000;
+// What one flush may take before it gives up: it can hold a serverless function open.
+const LONGEST_FLUSH_MS = 60_000;
+const REQUEST_TIMEOUT_MS = 10_000;
+
+// Ingest takes 1000 events or 1 MiB per request.
+const BATCH_EVENTS = 1_000;
+const BATCH_BYTES = 900_000;
+
+/** Kept for the next flush when ingest is out of reach; the oldest go first. */
+const KEPT_EVENTS = 1_000;
+
+/** How many events from the start fit one request; one over the budget goes alone. */
+function fitting(events: ArgosEvent[]): number {
+  let bytes = 0;
+  const over = events.findIndex((event, index) => {
+    bytes += new TextEncoder().encode(JSON.stringify(event)).length + 1;
+    return index > 0 && (index >= BATCH_EVENTS || bytes > BATCH_BYTES);
+  });
+  return over === -1 ? events.length : over;
+}
 
 /**
  * The server half. It sends product events that happened where no browser was
@@ -262,22 +280,46 @@ export class ArgosServer {
   /**
    * Sends what has been collected. A server has no page-hide to flush on, so
    * this is explicit: call it before the response, or on an interval, or at
-   * the end of a job. Returns whether the batch was delivered — a caller that
-   * cares can decide to retry, and one that does not can ignore it.
+   * the end of a job. Returns whether everything was delivered. What could not
+   * be delivered because ingest was busy or out of reach is kept, up to 1000
+   * events, and goes with the next `flush()`; what ingest refused is dropped.
    */
   async flush(): Promise<boolean> {
-    const batch = this.pending;
-    if (batch.length === 0) return true;
+    const waiting = this.pending;
     this.pending = [];
-    const delivered = await deliver(
-      eventsUrl(this.endpoint),
-      this.endpoint.publicKey,
-      () => JSON.stringify({ sent_at: new Date().toISOString(), events: batch }),
-      this.log,
-      { maxDelayMs: LONGEST_WAIT_MS },
-    );
-    this.log?.(`flush ${String(batch.length)}: ${delivered ? 'delivered' : 'failed'}`);
-    return delivered;
+    const giveUpAt = Date.now() + LONGEST_FLUSH_MS;
+    let all = true;
+    while (waiting.length > 0) {
+      const batch = waiting.splice(0, fitting(waiting));
+      let busy = false as boolean;
+      const delivered = await deliver(
+        eventsUrl(this.endpoint),
+        this.endpoint.publicKey,
+        () => JSON.stringify({ sent_at: new Date().toISOString(), events: batch }),
+        this.log,
+        {
+          requestTimeoutMs: REQUEST_TIMEOUT_MS,
+          onRetry: (delayMs) => {
+            busy = true;
+            return Date.now() + delayMs <= giveUpAt;
+          },
+        },
+      );
+      this.log?.(`flush ${String(batch.length)}: ${delivered ? 'delivered' : 'failed'}`);
+      all &&= delivered;
+      if (delivered || !busy) continue;
+      this.keep([...batch, ...waiting]);
+      return false;
+    }
+    return all;
+  }
+
+  /** Back to the front of the queue. Ingest drops a repeat by its `event_id`. */
+  private keep(events: ArgosEvent[]): void {
+    const queue = [...events, ...this.pending];
+    const extra = Math.max(0, queue.length - KEPT_EVENTS);
+    if (extra > 0) this.log?.(`drop ${String(extra)} oldest: ingest has been out of reach`);
+    this.pending = queue.slice(extra);
   }
 
   /** @internal */

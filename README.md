@@ -293,6 +293,11 @@ export async function POST(request: Request) {
 }
 ```
 
+`flush()` resolves `true` when everything was delivered, and takes about a minute
+at most. When Argos is busy or out of reach it resolves `false` and keeps up to
+1000 events for the next `flush()`, so an order is not lost to a short outage; a
+process that ends before then loses them.
+
 `initServer` takes `debug: true` too, and then logs each request's visit (or
 why there was none), each flush's result and the startup heartbeat's.
 
@@ -361,8 +366,10 @@ app.use((req, res, next) => {
 
 - What is sent: the path without its query, the user agent, the `Signature-Agent`
   header when there is one, and the status you pass. Never the address.
-- Only `GET`, and never scripts, styles, images, fonts, `robots.txt`, a sitemap
-  or `/_next/`.
+- Only `GET`, and never scripts, styles, images, fonts, `robots.txt`, XML (a
+  sitemap, a feed) or `/_next/`.
+- Next's middleware runs before the page, so it has no status to pass: those
+  visits do not say whether the agent got an error. The other two do.
 - Argos names the agent and says what it reads for (to answer a person, to feed
   a search or to train a model), so a new bot of a known vendor needs no update
   here. A user agent is a claim anybody can copy: read these as visits that say

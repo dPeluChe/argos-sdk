@@ -104,10 +104,25 @@ describe('visits of AI agents', () => {
     expect(argos.aiVisit(request('https://app.test/app.js?v=2', agent))).toBe(false);
     expect(argos.aiVisit(request('https://app.test/logo.WEBP', agent))).toBe(false);
     expect(argos.aiVisit(request('https://app.test/buy', agent, 'POST'))).toBe(false);
-    for (const path of ['robots.txt', 'sitemap.xml', 'sitemap-2.xml', '_next/image?url=%2Fa'])
+    for (const path of [
+      'robots.txt',
+      'sitemap.xml',
+      'sitemap-2.xml',
+      'sitemap/0.xml',
+      'feed.xml',
+      '_next/image?url=%2Fa',
+    ])
       expect(argos.aiVisit(request(`https://app.test/${path}`, agent))).toBe(false);
     expect(argos.aiVisit(request('https://app.test/llms.txt', agent))).toBe(true);
     expect(argos.aiVisit({ headers: agent })).toBe(false);
+  });
+
+  it('takes a person in the desktop app of a vendor for a person', () => {
+    const argos = initServer({ dsn: DSN, heartbeat: false });
+    const app =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Claude/1.0.1307 Chrome/138.0.0.0 Electron/37.2.0 Safari/537.36';
+
+    expect(argos.aiVisit({ url: '/docs', headers: { 'user-agent': app } })).toBe(false);
   });
 
   it('reads headers in any case, and a URL object', async () => {
