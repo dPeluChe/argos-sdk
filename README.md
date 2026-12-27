@@ -644,9 +644,10 @@ and script names of an error, also while consent is pending. A campaign paramete
 you name (`ref`) is left out of the attribution. With `autoPageviews` two folios
 are still two pageviews, under one path.
 
-Not covered: the text of an error message, the page title, what you pass to
-`track()`, a value in the path itself (`/orders/A-91`), traces, and errors captured
-before `init()`, which only lose the names Argos knows.
+Not covered: the text of an error message or of a `deprecation`, the `extra` and
+`contexts` of an error, the page title, what you pass to `track()`, a value in the
+path itself (`/orders/A-91`), traces, and errors captured before `init()`, which
+only lose the names Argos knows.
 
 ### Engaged time
 

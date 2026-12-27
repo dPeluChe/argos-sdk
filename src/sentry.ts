@@ -17,23 +17,41 @@ export interface CorrelatableEvent {
 
 const URL_FIELD = /^(?:url|from|to|referer|filename|abs_path|code_file)$/i;
 const QUERY_FIELD = /(?:^|[._])(?:query|query_string|fragment)$/;
-const MAX_DEPTH = 8;
+const MAX_DEPTH = 100;
 
-/** A masked copy: the values of a breadcrumb can be the live objects of the host app. */
-function mask(value: unknown, prose: boolean, field = '', depth = 0): unknown {
+/**
+ * A masked copy: the values of a breadcrumb can be the live objects of the host
+ * app. `copies` keeps a cycle a cycle, or it would unroll into megabytes.
+ */
+function mask(
+  value: unknown,
+  prose: boolean,
+  copies = new Map<object, unknown>(),
+  field = '',
+  depth = 0,
+): unknown {
   if (typeof value === 'string') {
-    // The rules look for what precedes a name, and a query comes without its `?`.
-    if (QUERY_FIELD.test(field)) return withoutSecrets(`?${value}`).slice(1);
+    // The rules look for what precedes a name, and a query comes without its `?`. SQL has spaces.
+    if (QUERY_FIELD.test(field) && !/\s/.test(value)) return withoutSecrets(`?${value}`).slice(1);
     if (URL_FIELD.test(field)) return withoutSecrets(value);
     return prose ? withoutSecretsInText(value) : value;
   }
   if (typeof value !== 'object' || value === null || depth === MAX_DEPTH) return value;
-  if (Array.isArray(value)) return value.map((item) => mask(item, prose, field, depth + 1));
+  if (copies.has(value)) return copies.get(value);
+  if (Array.isArray(value)) {
+    const list: unknown[] = [];
+    copies.set(value, list);
+    for (const item of value) list.push(mask(item, prose, copies, field, depth + 1));
+    return list;
+  }
   const proto: unknown = Object.getPrototypeOf(value);
   if (proto !== null && proto !== Object.prototype) return value;
-  return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, mask(item, prose, key, depth + 1)]),
-  );
+  const copy = Object.create(proto) as Record<string, unknown>;
+  copies.set(value, copy);
+  for (const [key, item] of Object.entries(value)) {
+    copy[key] = mask(item, prose, copies, key, depth + 1);
+  }
+  return copy;
 }
 
 /** Masks the secrets in the URLs of an error. Its message stays: it decides the issue. */

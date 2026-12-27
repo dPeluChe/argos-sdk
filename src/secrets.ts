@@ -54,7 +54,8 @@ export function isAppSecret(name: string): boolean {
 }
 
 function isSecret(name: string, value: string): boolean {
-  if (isAppSecret(name)) return value !== '';
+  // An empty value too: a raw `;` may be hiding the rest of it.
+  if (isAppSecret(name)) return true;
   const plain = decoded(name.slice(-MAX_NAME))
     .replace(/[-_]/g, '')
     .replace(/[[\]\d.]+$/, '')

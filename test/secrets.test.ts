@@ -22,6 +22,7 @@ describe('maskParams', () => {
       '/a?order[folio]=[Filtered]&order%5Bfolio%5D[]=[Filtered]',
     ],
     ['/a?folio=A;91?2;&page=2', '/a?folio=[Filtered]&page=2'],
+    ['/a?folio=;91&page=2', '/a?folio=[Filtered]&page=2'],
     ['/a?folio=A;page=2', '/a?folio=[Filtered];page=2'],
     ['/l?next=%2Fa%3Ffolio%3DA%26c%3DJos%E9', '/l?next=%2Fa%3Ffolio%3D[Filtered]%26c%3DJos%25E9'],
   ])('masks what the app names: %s', (url, want) => {
@@ -30,9 +31,9 @@ describe('maskParams', () => {
     expect(withoutSecrets(want)).toBe(want);
   });
 
-  it('leaves names that only look alike, and empty values', () => {
+  it('leaves names that only look alike', () => {
     maskParams(['folio']);
-    const url = '/a?folios=1&folio2=2&portfolio=3&folio=&q=folio';
+    const url = '/a?folios=1&folio2=2&portfolio=3&q=folio';
     expect(withoutSecrets(url)).toBe(url);
   });
 

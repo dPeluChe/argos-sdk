@@ -142,6 +142,33 @@ describe('the URLs of an error', () => {
   });
 });
 
+interface Tree {
+  url: string;
+  children: unknown[];
+}
+
+describe('an object that points back to itself', () => {
+  it('is copied once, so the error does not grow', () => {
+    const root: Tree = { url: '/a?token=8f3c', children: [] };
+    for (let i = 0; i < 300; i++) root.children.push({ parent: root, id: i });
+
+    const event = argosBeforeSend({ breadcrumbs: { first: root, second: root } });
+
+    const { first, second } = event.breadcrumbs;
+    expect(first).not.toBe(root);
+    expect(first).toBe(second);
+    expect(first.url).toBe('/a?token=[Filtered]');
+    expect(first.children).toHaveLength(300);
+    for (const child of first.children) expect(child).toHaveProperty('parent', first);
+  });
+
+  it('keeps the SQL of a breadcrumb whole', () => {
+    const query = "UPDATE t SET token='abc', name='x' WHERE id=1";
+    const event = argosBeforeSend({ breadcrumbs: [{ data: { query } }] });
+    expect(event.breadcrumbs[0]?.data.query).toBe(query);
+  });
+});
+
 describe('with the real Sentry SDK', () => {
   it('no value of the parameter leaves, wherever Sentry put it', async () => {
     const bodies: string[] = [];
