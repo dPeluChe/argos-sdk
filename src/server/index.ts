@@ -106,12 +106,13 @@ export class ArgosServer {
 
   private watchWarnings(): void {
     // Edge runtimes have no process.on; init must not throw there.
-    const proc = (globalThis as { process?: { on?: unknown } }).process;
+    // Read through a variable: Next warns at build about a literal `process.on`.
+    const proc = (globalThis as { process?: Partial<NodeJS.Process> }).process;
     if (typeof proc?.on !== 'function') return;
     warnings.report = this.reportWarning;
     if (warnings.listening) return;
     warnings.listening = true;
-    process.on('warning', (warning: NodeWarning) => {
+    proc.on('warning', (warning: NodeWarning) => {
       warnings.report?.(warning);
     });
   }
@@ -207,11 +208,17 @@ export class ArgosServer {
 
   /**
    * Queues the visit when the request comes from an AI agent (ChatGPT-User,
-   * ClaudeBot…), which reads the HTML and never runs the browser SDK. Returns
-   * whether it did, so a caller flushes only then.
+   * ClaudeBot…), which reads the HTML and rarely runs the browser SDK. Returns
+   * whether it did, so a caller flushes only then. Never throws: it runs inside
+   * the app's own request.
    */
   aiVisit(request: IncomingRequest, options: { status?: number } = {}): boolean {
-    const visit = aiVisitFrom(request);
+    let visit;
+    try {
+      visit = aiVisitFrom(request);
+    } catch {
+      this.log?.('ai visit: not a request it can read');
+    }
     if (!visit) return false;
     const event: ArgosEvent = {
       event_id: uuidv4(),

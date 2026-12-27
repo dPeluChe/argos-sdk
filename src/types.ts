@@ -41,7 +41,7 @@ export interface DeprecationEvent extends EventBase {
 }
 
 /** An AI agent reading a page, seen by the server that answered it. It has no
- *  session: the agent never runs the browser SDK. */
+ *  session: most agents never run the browser SDK. */
 export interface AIVisitEvent extends EventBase {
   kind: 'ai_visit';
   session_id?: undefined;

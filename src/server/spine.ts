@@ -30,13 +30,15 @@ export type HeaderSource =
 const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/;
 
 export function header(source: HeaderSource, name: string): string | undefined {
+  let value: unknown;
   if ('get' in source && typeof source.get === 'function') {
-    return (source.get as (key: string) => string | null | undefined)(name) ?? undefined;
+    value = (source.get as (key: string) => unknown)(name);
+  } else {
+    // Node lowercases incoming header names; AWS Lambda, among others, does not.
+    const bag = source as Record<string, unknown>;
+    const key = name in bag ? name : Object.keys(bag).find((k) => k.toLowerCase() === name);
+    value = key && bag[key];
   }
-  // Node lowercases incoming header names; a caller passing a plain object may
-  // not have, so both spellings are tried before giving up.
-  const bag = source as Record<string, unknown>;
-  const value = bag[name] ?? bag[name.toLowerCase()];
   if (typeof value === 'string') return value;
   if (Array.isArray(value) && typeof value[0] === 'string') return value[0];
   return undefined;

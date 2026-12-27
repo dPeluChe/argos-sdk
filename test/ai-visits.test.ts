@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { initServer } from '../src/server/index.js';
+import { initServer, type IncomingRequest } from '../src/server/index.js';
 import type { EventBatch } from '../src/types.js';
 
 const DSN = 'https://0123456789abcdef0123456789abcdef@ingest.example.com/42';
@@ -104,7 +104,34 @@ describe('visits of AI agents', () => {
     expect(argos.aiVisit(request('https://app.test/app.js?v=2', agent))).toBe(false);
     expect(argos.aiVisit(request('https://app.test/logo.WEBP', agent))).toBe(false);
     expect(argos.aiVisit(request('https://app.test/buy', agent, 'POST'))).toBe(false);
+    for (const path of ['robots.txt', 'sitemap.xml', 'sitemap-2.xml', '_next/image?url=%2Fa'])
+      expect(argos.aiVisit(request(`https://app.test/${path}`, agent))).toBe(false);
     expect(argos.aiVisit(request('https://app.test/llms.txt', agent))).toBe(true);
+    expect(argos.aiVisit({ headers: agent })).toBe(false);
+  });
+
+  it('reads headers in any case, and a URL object', async () => {
+    const argos = server();
+    const url = new URL('https://app.test/a?b=1');
+
+    expect(argos.aiVisit({ url, headers: { 'User-Agent': CHATGPT } })).toBe(true);
+
+    expect((await sent(argos))[0]?.props?.path).toBe('/a');
+  });
+
+  it('never throws inside the request of the app', () => {
+    const argos = server();
+    const odd = [
+      undefined,
+      {},
+      { url: '/', headers: null },
+      { url: '/', headers: () => ({}) },
+      { url: '/', headers: { get: () => ['"https://chatgpt.com"'] } },
+    ];
+
+    for (const request of odd) {
+      expect(() => argos.aiVisit(request as unknown as IncomingRequest)).not.toThrow();
+    }
   });
 
   it("reads node's request, and the whole path behind an Express router", async () => {
