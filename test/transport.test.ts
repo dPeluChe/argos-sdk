@@ -384,6 +384,79 @@ describe('the unload flush', () => {
     expect(save.mock.calls.every((c) => (c as [ArgosEvent[]])[0].length === 1)).toBe(true);
   });
 
+  describe('with a batch waiting for its next attempt', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.stubGlobal('navigator', { sendBeacon: vi.fn().mockReturnValue(true) });
+    });
+
+    function kept(): { ids: () => string[]; outbox: Outbox } {
+      const events: ArgosEvent[] = [];
+      const save = (more: ArgosEvent[]): void => void events.push(...more);
+      return {
+        ids: () => events.map((e) => e.event_id),
+        outbox: { save, take: () => [] } as unknown as Outbox,
+      };
+    }
+
+    it('keeps it for the next visit', async () => {
+      fetchMock.mockResolvedValue(new Response(null, { status: 503 }));
+      const { ids, outbox } = kept();
+      const transport = new Transport(config({ outbox }));
+      transport.enqueue(event());
+      void transport.flush();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      transport.flushOnUnload();
+
+      expect(ids()).toEqual(['event-1']);
+    });
+
+    it('keeps it once, however often the tab hides and even when every attempt fails', async () => {
+      fetchMock.mockResolvedValue(new Response(null, { status: 503 }));
+      const { ids, outbox } = kept();
+      const transport = new Transport(config({ outbox }));
+      transport.enqueue(event());
+      const done = transport.flush();
+      await vi.advanceTimersByTimeAsync(0);
+      transport.flushOnUnload();
+      await vi.advanceTimersByTimeAsync(600);
+      transport.flushOnUnload();
+      await vi.runAllTimersAsync();
+      await done;
+
+      expect(fetchMock).toHaveBeenCalledTimes(5);
+      expect(ids()).toEqual(['event-1']);
+    });
+
+    it('writes nothing down while the first attempt is on its way', async () => {
+      const { ids, outbox } = kept();
+      fetchMock.mockReturnValue(new Promise(() => undefined));
+      const transport = new Transport(config({ outbox }));
+      transport.enqueue(event());
+      void transport.flush();
+      await vi.advanceTimersByTimeAsync(0);
+      transport.flushOnUnload();
+
+      expect(ids()).toEqual([]);
+    });
+
+    it('forgets it once a retry arrived', async () => {
+      fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      const { ids, outbox } = kept();
+      const transport = new Transport(config({ outbox }));
+      transport.enqueue(event());
+      const done = transport.flush();
+      await vi.runAllTimersAsync();
+      await done;
+      transport.flushOnUnload();
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(ids()).toEqual([]);
+    });
+  });
+
   it('does nothing when there is nothing buffered', () => {
     const sendBeacon = vi.fn().mockReturnValue(true);
     vi.stubGlobal('navigator', { sendBeacon });
