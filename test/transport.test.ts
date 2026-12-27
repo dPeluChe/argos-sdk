@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Outbox } from '../src/outbox.js';
+import { Outbox } from '../src/outbox.js';
+import { memoryStore } from '../src/storage.js';
 import { Transport, type TransportConfig } from '../src/transport.js';
 import type { ArgosEvent, EventBatch } from '../src/types.js';
 
@@ -413,21 +414,34 @@ describe('the unload flush', () => {
       expect(ids()).toEqual(['event-1']);
     });
 
-    it('keeps it once, however often the tab hides and even when every attempt fails', async () => {
+    async function hiddenTwiceAndRefused(outbox: Outbox, meanwhile = () => {}): Promise<string[]> {
       fetchMock.mockResolvedValue(new Response(null, { status: 503 }));
-      const { ids, outbox } = kept();
       const transport = new Transport(config({ outbox }));
+      transport.enqueue(event());
       transport.enqueue(event());
       const done = transport.flush();
       await vi.advanceTimersByTimeAsync(0);
       transport.flushOnUnload();
       await vi.advanceTimersByTimeAsync(600);
       transport.flushOnUnload();
+      meanwhile();
       await vi.runAllTimersAsync();
       await done;
-
       expect(fetchMock).toHaveBeenCalledTimes(5);
-      expect(ids()).toEqual(['event-1']);
+      return outbox.take().map((e) => e.event_id);
+    }
+
+    it('hands it over once, however often the tab hides and even when every attempt fails', async () => {
+      const outbox = new Outbox(memoryStore(), () => Date.parse('2026-08-10T08:00:00Z'));
+      expect(await hiddenTwiceAndRefused(outbox)).toEqual(['event-1', 'event-2']);
+    });
+
+    it('still has it when another tab took the copy and lost it', async () => {
+      const outbox = new Outbox(memoryStore(), () => Date.parse('2026-08-10T08:00:00Z'));
+      expect(await hiddenTwiceAndRefused(outbox, () => outbox.take())).toEqual([
+        'event-1',
+        'event-2',
+      ]);
     });
 
     it('writes nothing down while the first attempt is on its way', async () => {

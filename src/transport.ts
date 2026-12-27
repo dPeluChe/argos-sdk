@@ -264,7 +264,6 @@ export class Transport {
           this.retrying ??= { batch, kept: false };
         },
       });
-      const alreadyKept = this.retrying?.kept === true;
       this.retrying = undefined;
       if (arrived(last)) continue;
       if (last.status === 413 && batch.length > 1) {
@@ -284,8 +283,9 @@ export class Transport {
       // rest of the buffer in memory and looping would spend the visitor's
       // battery on a network that is not there; it waits on disk for the next
       // visit instead. Resending later is free -- ingest deduplicates on the
-      // event's own id and time.
-      this.save([...(alreadyKept ? [] : batch), ...this.buffer.splice(0, this.buffer.length)]);
+      // event's own id and time. Saved even if a hidden tab already did: another
+      // tab may have taken that copy, and the outbox drops repeats.
+      this.save([...batch, ...this.buffer.splice(0, this.buffer.length)]);
       break;
     }
     if (this.buffer.length === 0 && this.timer !== undefined) {
