@@ -16,6 +16,8 @@ Audit of 2026-10-22, read from code (no bundle or payload measured). Order is pr
 
 ## Open
 
+- [ ] **Files a page asks for and does not get.** `notFound()` reports a missing page, not a broken image, script, style or PDF inside one, and files of a CDN never reach a backend. Resource `error` events do not bubble: a capture listener on `window` sees them, without a status code. Decide how to group them (path without query), a cap per page and whether it is on by default. (added: 2026-12-27)
+  - Related: argos-backend (`GET .../requests/not-found` and `.../analytics/not-found` answer the rest), argos-mcp (`argos_not_found`), argos-frontend (panel).
 - [ ] **Feature flags as a first-class event dimension.** The SDK captures the active flags and sends them with every event; nothing exists in code yet. (added: 2026-10-15)
   - Related: argos-workers (storage), argos-backend (filter), argos-frontend (show).
 - [ ] **Feedback as its own wire object.** The SDK sends it separately from the event, so a thumbs down can arrive minutes later without rewriting the stored event. Shape like `POST /v1/signals/track` with `event_id` (see `../../docs/RESEARCH/RAINDROP.md`). (added: 2026-10-15)
