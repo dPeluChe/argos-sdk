@@ -17,7 +17,10 @@ function decoded(text: string): string {
   try {
     return decodeURIComponent(text);
   } catch {
-    return text;
+    // One broken escape must not hide the rest of a link.
+    return text.replace(/%[2-7][\da-f]/gi, (escape) =>
+      String.fromCharCode(parseInt(escape.slice(1), 16)),
+    );
   }
 }
 
@@ -25,19 +28,33 @@ function decoded(text: string): string {
 let appNames = new Set<string>();
 
 function appName(name: string): string {
-  return decoded(name.slice(-MAX_NAME))
+  return decoded(name.slice(-MAX_NAME).replace(/\+/g, ' '))
     .replace(/(?:\[\d*\])+$/, '')
-    .replace(/[-_]/g, '')
+    .replace(/[-_\s]/g, '')
     .toLowerCase();
 }
 
+/** The names in an option typed by hand: one alone counts, and what is not a name is skipped. */
+export function nameList(value: unknown): string[] {
+  const list = typeof value === 'string' ? [value] : value instanceof Set ? [...value] : value;
+  return Array.isArray(list) ? list.filter((name) => typeof name === 'string') : [];
+}
+
 /** The parameters this app wants masked besides the ones named like a secret. Replaces the last list. */
-export function maskParams(names: readonly string[] = []): void {
-  appNames = new Set(names.map(appName));
+export function maskParams(names?: unknown): void {
+  appNames = new Set(nameList(names).map(appName));
+  appNames.delete('');
+}
+
+export function isAppSecret(name: string): boolean {
+  if (appNames.size === 0) return false;
+  const plain = appName(name);
+  // order[folio] is a folio too.
+  return appNames.has(plain) || appNames.has(/\[([^[\]]+)\]$/.exec(plain)?.[1] ?? '');
 }
 
 function isSecret(name: string, value: string): boolean {
-  if (appNames.size > 0 && appNames.has(appName(name))) return value !== '';
+  if (isAppSecret(name)) return value !== '';
   const plain = decoded(name.slice(-MAX_NAME))
     .replace(/[-_]/g, '')
     .replace(/[[\]\d.]+$/, '')
@@ -54,6 +71,19 @@ function isSecret(name: string, value: string): boolean {
 
 /** A URL without its password nor the values of its secret parameters: a reset link opens an account. */
 export function withoutSecrets(url: string, depth = 0): string {
+  const clean = masked(url, depth);
+  // A raw `;` or `?` inside the value of an app's parameter: what follows is not another one.
+  return appNames.size === 0
+    ? clean
+    : clean.replace(/(=\[Filtered\])(?:[;?][^?&#;=]*(?=[?&#;]|$))+/g, '$1');
+}
+
+/** The same for prose that may hold URLs: each one ends at a space or a quote. */
+export function withoutSecretsInText(text: string): string {
+  return text.replace(/[^\s"'`<>]+/g, (word) => withoutSecrets(word));
+}
+
+function masked(url: string, depth: number): string {
   return url
     .replace(PASSWORD, '$1[Filtered]@')
     .replace(PARAM, (all, before: string, name: string, value: string) => {

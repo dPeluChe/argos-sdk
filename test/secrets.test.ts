@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { maskParams, withoutSecrets } from '../src/secrets.js';
+import { maskParams, withoutSecrets, withoutSecretsInText } from '../src/secrets.js';
 
 const CODE = 'x1'.repeat(10);
 
@@ -16,6 +16,14 @@ describe('maskParams', () => {
     ],
     ['/a?user-rfc=x#userRfc=y', '/a?user-rfc=[Filtered]#userRfc=[Filtered]'],
     ['/l?next=%2Fa%3Ffolio%3D1', '/l?next=%2Fa%3Ffolio%3D[Filtered]'],
+    ['/a?user+rfc=x&user%20rfc=y', '/a?user+rfc=[Filtered]&user%20rfc=[Filtered]'],
+    [
+      '/a?order[folio]=x&order%5Bfolio%5D[]=y',
+      '/a?order[folio]=[Filtered]&order%5Bfolio%5D[]=[Filtered]',
+    ],
+    ['/a?folio=A;91?2;&page=2', '/a?folio=[Filtered]&page=2'],
+    ['/a?folio=A;page=2', '/a?folio=[Filtered];page=2'],
+    ['/l?next=%2Fa%3Ffolio%3DA%26c%3DJos%E9', '/l?next=%2Fa%3Ffolio%3D[Filtered]%26c%3DJos%25E9'],
   ])('masks what the app names: %s', (url, want) => {
     maskParams(['folio', 'user_rfc']);
     expect(withoutSecrets(url)).toBe(want);
@@ -26,6 +34,26 @@ describe('maskParams', () => {
     maskParams(['folio']);
     const url = '/a?folios=1&folio2=2&portfolio=3&folio=&q=folio';
     expect(withoutSecrets(url)).toBe(url);
+  });
+
+  it.each([[['folio', undefined, null, 5, '', '--']], ['folio'], [new Set(['folio'])]])(
+    'skips what is not a name instead of failing: %o',
+    (names) => {
+      maskParams(names);
+      expect(withoutSecrets('/a?folio=1&5=x&=y&page=2')).toBe('/a?folio=[Filtered]&5=x&=y&page=2');
+    },
+  );
+
+  it.each([[undefined], [null], [true], [7], [{}]])('takes %o as no names', (names) => {
+    maskParams(names);
+    expect(withoutSecrets('/a?folio=1')).toBe('/a?folio=1');
+  });
+
+  it('masks the URLs inside prose and keeps the prose', () => {
+    maskParams(['folio']);
+    expect(
+      withoutSecretsInText(`GET "/a?folio=1" failed; see <https://a.test/?page=2&folio=3>`),
+    ).toBe(`GET "/a?folio=[Filtered]" failed; see <https://a.test/?page=2&folio=[Filtered]>`);
   });
 
   it('replaces the previous list', () => {
@@ -75,11 +103,14 @@ describe('withoutSecrets', () => {
     expect(withoutSecrets(url)).toBe(url);
   });
 
-  it('reads a long URL once, whatever it is made of', () => {
-    for (const unit of ['?', '?a=', '%25', '&token', '://a:', '?a=%3Fb%3D', '1', '[1.', 'a-_']) {
+  it.each([[[]], [['folio']]])('reads a long URL once, whatever it is made of (%o)', (names) => {
+    maskParams(names);
+    const units = ['?', '?a=', '%25', '&token', '://a:', '?a=%3Fb%3D', '1', '[1.', 'a-_'];
+    for (const unit of [...units, ';', '&folio=1;', '[]', '[a]', '%E9', ' ', '+', '=[Filtered];']) {
       const start = performance.now();
-      withoutSecrets(`/x?${unit.repeat(200_000 / unit.length)}a=x`);
+      withoutSecretsInText(`/x?${unit.repeat(200_000 / unit.length)}a=x`);
       expect(performance.now() - start, unit).toBeLessThan(1000);
     }
+    maskParams();
   });
 });

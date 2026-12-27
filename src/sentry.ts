@@ -1,5 +1,5 @@
 import type { ArgosClient } from './client.js';
-import { withoutSecrets } from './secrets.js';
+import { withoutSecrets, withoutSecretsInText } from './secrets.js';
 
 /**
  * The shape this needs off a Sentry event, declared structurally so no Sentry
@@ -15,38 +15,36 @@ export interface CorrelatableEvent {
   user?: { id?: string | number | undefined } | undefined;
 }
 
-/** Where a Sentry error carries URLs. Not on `CorrelatableEvent`: hosts would have to match it. */
-interface ErrorUrls {
-  request?: { url?: string; query_string?: unknown; headers?: Record<string, string> };
-  breadcrumbs?: { data?: Record<string, unknown> }[];
-  exception?: { values?: { stacktrace?: { frames?: object[] } }[] };
-}
+const URL_FIELD = /^(?:url|from|to|referer|filename|abs_path|code_file)$/i;
+const QUERY_FIELD = /(?:^|[._])(?:query|query_string|fragment)$/;
+const MAX_DEPTH = 8;
 
-function clean(holder: object | undefined, ...keys: string[]): void {
-  const fields = holder as Record<string, unknown> | undefined;
-  for (const key of keys) {
-    const url = fields?.[key];
-    if (fields && typeof url === 'string') fields[key] = withoutSecrets(url);
+/** A masked copy: the values of a breadcrumb can be the live objects of the host app. */
+function mask(value: unknown, prose: boolean, field = '', depth = 0): unknown {
+  if (typeof value === 'string') {
+    // The rules look for what precedes a name, and a query comes without its `?`.
+    if (QUERY_FIELD.test(field)) return withoutSecrets(`?${value}`).slice(1);
+    if (URL_FIELD.test(field)) return withoutSecrets(value);
+    return prose ? withoutSecretsInText(value) : value;
   }
+  if (typeof value !== 'object' || value === null || depth === MAX_DEPTH) return value;
+  if (Array.isArray(value)) return value.map((item) => mask(item, prose, field, depth + 1));
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== null && proto !== Object.prototype) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, mask(item, prose, key, depth + 1)]),
+  );
 }
 
-/** Masks the secrets in the URLs of an error. Never throws: that would lose the error. */
+/** Masks the secrets in the URLs of an error. Its message stays: it decides the issue. */
 export function cleanUrls(event: object): void {
-  try {
-    const { request, breadcrumbs, exception } = event as ErrorUrls;
-    clean(request, 'url');
-    clean(request?.headers, 'Referer', 'referer');
-    if (request && typeof request.query_string === 'string') {
-      // The rules look for what precedes a name, and this one comes without its `?`.
-      request.query_string = withoutSecrets(`?${request.query_string}`).slice(1);
+  const parts = event as Record<string, unknown>;
+  for (const part of ['request', 'breadcrumbs', 'exception', 'debug_meta']) {
+    try {
+      if (parts[part]) parts[part] = mask(parts[part], part === 'breadcrumbs');
+    } catch {
+      // Each part alone: an odd one must not leave the others unmasked, nor lose the error.
     }
-    for (const crumb of breadcrumbs ?? []) clean(crumb.data, 'url', 'from', 'to');
-    // The frame of an inline script is named after the page.
-    for (const { stacktrace } of exception?.values ?? []) {
-      for (const frame of stacktrace?.frames ?? []) clean(frame, 'filename', 'abs_path');
-    }
-  } catch {
-    // A frozen or odd event goes out as it came.
   }
 }
 

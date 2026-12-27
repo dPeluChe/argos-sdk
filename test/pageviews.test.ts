@@ -54,6 +54,10 @@ describe('pageKey', () => {
     expect(key(search, '', { ignoreParams: ['page'], extraIgnoreParams: ['mine'] })).toBe(
       '/checkout?gclid=x&ref=a',
     );
+    expect(key(search, '', { extraIgnoreParams: 'mine' })).toBe('/checkout?page=2');
+    for (const odd of [null, true, 5, {}]) {
+      expect(key(search, '', { extraIgnoreParams: odd })).toBe('/checkout?mine=b&page=2');
+    }
   });
 });
 

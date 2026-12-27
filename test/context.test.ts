@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ArgosClient } from '../src/client.js';
 import { browserProps, campaignProps } from '../src/context.js';
 import { pageKey } from '../src/pageviews.js';
+import { maskParams } from '../src/secrets.js';
 import type { ArgosEvent, EventBatch } from '../src/types.js';
 
 const DSN = 'https://a1b2c3@ingest.argos.dev/42';
@@ -21,6 +22,14 @@ describe('campaignProps', () => {
       utm_content: 'hero',
       utm_term: 'running shoes',
     });
+  });
+
+  it('leaves out a campaign parameter the app named as private', () => {
+    maskParams(['ref']);
+    expect(campaignProps(search('/booking?ref=BOOK-123&utm_source=ads'))).toEqual({
+      utm_source: 'ads',
+    });
+    maskParams();
   });
 
   it('reports absence as absence, never as an empty string', () => {

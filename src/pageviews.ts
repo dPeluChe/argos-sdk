@@ -1,4 +1,4 @@
-import { withoutSecrets } from './secrets.js';
+import { nameList, withoutSecrets } from './secrets.js';
 import type { AutoPageviewOptions, Props } from './types.js';
 
 /** Campaign and click-id parameters: they change the URL without changing the page. */
@@ -36,12 +36,10 @@ function rawKey(
   location: Pick<Location, 'pathname' | 'search' | 'hash'>,
   options: AutoPageviewOptions,
 ): string {
-  const ignored = [
-    ...(options.ignoreParams ?? DEFAULT_IGNORED_PARAMS),
-    ...(options.extraIgnoreParams ?? []),
-  ];
+  const ignored = options.ignoreParams ?? DEFAULT_IGNORED_PARAMS;
+  const extra = nameList(options.extraIgnoreParams);
   const kept = [...new URLSearchParams(location.search).entries()]
-    .filter(([name]) => !isIgnored(name, ignored))
+    .filter(([name]) => !isIgnored(name, ignored) && !extra.includes(name))
     .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
   const search = kept.length > 0 ? `?${new URLSearchParams(kept).toString()}` : '';
   const hash = options.hashMode === true ? location.hash : '';

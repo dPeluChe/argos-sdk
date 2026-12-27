@@ -86,6 +86,13 @@ describe('the URLs of an error', () => {
     expect(argosBeforeSend(error())).toEqual(MASKED);
   });
 
+  it('are masked, and the SDK starts, when a name comes from an unset variable', () => {
+    const names = ['folio', undefined] as string[];
+
+    expect(init({ dsn: DSN, secretParams: names })).toBeDefined();
+    expect(argosBeforeSend(error())).toMatchObject(MASKED);
+  });
+
   it('lose only what is named like a secret when the app named nothing', () => {
     init({ dsn: DSN });
 
@@ -94,13 +101,44 @@ describe('the URLs of an error', () => {
     );
   });
 
-  it('never cost the error: a frozen or odd one goes out', () => {
+  it('are masked in what is frozen, and an odd part costs neither the error nor the rest', () => {
     init({ dsn: DSN, secretParams: ['folio'] });
-    const frozen = { request: Object.freeze({ url: '/a?folio=1' }) };
-    const odd = { request: 'x', breadcrumbs: { values: [] }, exception: null };
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+    const crumb = Object.freeze({ data: Object.freeze({ to: '/a?folio=1' }) });
 
-    expect(argosBeforeSend(frozen)).toHaveProperty('tags.argos_session_id');
-    expect(argosBeforeSend(odd)).toHaveProperty('tags.argos_session_id');
+    const event = argosBeforeSend({
+      request: proxy,
+      breadcrumbs: { values: [null, 5, crumb] },
+      exception: { values: [null, { stacktrace: null }] },
+      debug_meta: { images: [{ code_file: '/a.js?folio=1', debug_id: 'x' }] },
+    });
+
+    expect(event).toMatchObject({
+      breadcrumbs: { values: [null, 5, { data: { to: '/a?folio=[Filtered]' } }] },
+      debug_meta: { images: [{ code_file: '/a.js?folio=[Filtered]', debug_id: 'x' }] },
+    });
+    expect(event).toHaveProperty('tags.argos_session_id');
+  });
+
+  it('never change the objects of the app, nor the text that decides the issue', () => {
+    init({ dsn: DSN, secretParams: ['folio'] });
+    const order = { url: '/a?folio=1', when: new Date(0) };
+    const loop: Record<string, unknown> = { url: '/a?folio=2' };
+    loop.self = loop;
+
+    const event = argosBeforeSend({
+      breadcrumbs: [{ data: { arguments: [order, loop], 'url.query': 'folio=1&page=2' } }],
+      exception: { values: [{ type: 'Error', value: 'GET /a?folio=1 failed' }] },
+    });
+
+    expect(order.url).toBe('/a?folio=1');
+    expect(event.breadcrumbs[0]?.data.arguments[0]).toEqual({
+      url: '/a?folio=[Filtered]',
+      when: new Date(0),
+    });
+    expect(event.breadcrumbs[0]?.data['url.query']).toBe('folio=[Filtered]&page=2');
+    expect(event.exception.values[0]?.value).toBe('GET /a?folio=1 failed');
   });
 });
 
@@ -120,6 +158,7 @@ describe('with the real Sentry SDK', () => {
     });
     history.pushState({}, '', '/pay?folio=SECRET-2&page=3');
     await fetch('/api/pay?folio=SECRET-3');
+    console.log('GET /api/pay?folio=SECRET-5 failed', { url: '/api/pay?folio=SECRET-6' });
     const failure = new Error('boom');
     failure.stack = `Error: boom\n    at pay (https://a.test/pay?folio=SECRET-4:10:5)`;
     Sentry.captureException(failure);

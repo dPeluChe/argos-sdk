@@ -70,7 +70,7 @@ export interface AutoPageviewOptions {
    */
   ignoreParams?: string[];
   /** Query parameters ignored on top of the built-in list, or of `ignoreParams`. */
-  extraIgnoreParams?: string[];
+  extraIgnoreParams?: readonly string[];
   /** Make the hash part of the page identity, for hash-based routers. Off by default. */
   hashMode?: boolean;
   /**
@@ -114,7 +114,7 @@ export interface InitOptions {
    * out as `[Filtered]`, like `token` or `password` always do, in pages, referrers
    * and the errors that pass through `argosBeforeSend`. Case, `-` and `_` are ignored.
    */
-  secretParams?: string[];
+  secretParams?: readonly string[];
   /** Emit one `web_vital` event per metric on page hide. On by default; `false` turns it off. */
   webVitals?: boolean;
   /**

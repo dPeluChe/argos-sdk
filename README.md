@@ -624,6 +624,10 @@ page, not a second pageview.
 Ignoring a parameter only says it is the same page: an error still carries the
 whole URL. To hide a value, use `secretParams`.
 
+`close()` restores the original `pushState` and `replaceState`. Calling `init()`
+again on the same page (React StrictMode, hot reload) does not count it twice,
+and neither does a manual `pageview()` for the page already reported.
+
 ### Private URL parameters
 
 Argos knows that `token` or `password` are secrets; it cannot know that your
@@ -635,15 +639,14 @@ Sentry.init({ dsn, beforeSend: argosBeforeSend });
 ```
 
 Their value goes out as `[Filtered]` in page paths, referrers and, through
-`argosBeforeSend`, in the URL, `Referer`, breadcrumbs and script names of an
-error, also while consent is pending. Two folios are still two pageviews, under
-one path. Not covered: the text of an error message, a value in the path itself
-(`/orders/A-91`), traces, and errors captured before `init()`, which only lose the
-names Argos knows.
+`argosBeforeSend`, in the URL, `Referer`, breadcrumbs (console output included)
+and script names of an error, also while consent is pending. A campaign parameter
+you name (`ref`) is left out of the attribution. With `autoPageviews` two folios
+are still two pageviews, under one path.
 
-`close()` restores the original `pushState` and `replaceState`. Calling `init()`
-again on the same page (React StrictMode, hot reload) does not count it twice,
-and neither does a manual `pageview()` for the page already reported.
+Not covered: the text of an error message, the page title, what you pass to
+`track()`, a value in the path itself (`/orders/A-91`), traces, and errors captured
+before `init()`, which only lose the names Argos knows.
 
 ### Engaged time
 
