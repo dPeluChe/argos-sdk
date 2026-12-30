@@ -26,6 +26,7 @@ src/
   engagement.ts   engaged time per page
   clicks.ts       the delegated click listener and the data-argos-event reader
   links.ts        outbound_click and file_download readers for that listener
+  frustration.ts  rage_click and dead_click, with their selector
   context.ts      campaign parameters and the browser-only entry context
   vitals.ts       LCP, CLS, INP, FCP, TTFB on PerformanceObserver
   deprecations.ts opt-in ReportingObserver and console.warn capture, the server's phrase net
@@ -421,6 +422,23 @@ page without `pagehide` can lose one.
 
 `notFound()` is explicit rather than detected: a soft 404 in an SPA has no
 status code the browser can see.
+
+### Frustration
+
+Decided 2026-12-30. Its own listeners, not readers of `ClickTracker`: a dead click is known
+2.5 s later, not at the click.
+
+The page is watched from `pointerdown`, because menus often open on press and the click that
+follows changes nothing. The `MutationObserver` lives only while one click waits for its answer,
+and one click waits at a time. A shadow root on the path is watched too, since the document does
+not see changes inside it.
+
+When in doubt it stays quiet: any change anywhere is an answer, and a link or form no handler
+took over is the browser loading the next page. A form whose `submit` was cancelled and that
+shows nothing is dead, which is the case worth finding.
+
+The path is read at the click. The event is queued without flushing a route that is settling,
+so it does not cut a pageview short.
 
 ### Web vitals semantics
 

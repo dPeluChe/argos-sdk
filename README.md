@@ -559,6 +559,7 @@ The wire contract is in [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md#agent-teleme
 | `autoClicks`      | `false`      | Track elements marked `data-argos-event` — see below         |
 | `autoOutbound`    | `false`      | `outbound_click` on links to another host — see below        |
 | `autoDownloads`   | `false`      | `true` or a list of extensions: `file_download` — see below  |
+| `autoFrustration` | `false`      | `rage_click` and `dead_click` — see below                    |
 | `deprecations`    | `false`      | Report warnings about APIs on their way out — see below      |
 | `requireConsent`  | `false`      | See "Consent" above                                          |
 | `debug`           | `false`      | Log what the SDK does to the console — see below             |
@@ -736,6 +737,31 @@ One delegated listener, registered on the capture phase so a menu or modal that
 calls `stopPropagation` cannot silently delete the event. It is passive and
 never calls `preventDefault`: an analytics listener that can cancel a click can
 break a checkout button.
+
+### Rage clicks and dead clicks
+
+```ts
+init({ dsn, autoFrustration: true });
+```
+
+| Event        | Sent when                                                                  |
+| ------------ | -------------------------------------------------------------------------- |
+| `rage_click` | Three clicks on one spot, less than a second apart. Once per streak        |
+| `dead_click` | A button or link is clicked and nothing on the page answers in 2.5 seconds |
+
+Both carry `{ selector, path }`. The selector is made of tags, `data-argos-event`, `data-testid`,
+`id`, `role` and class names (`form#checkout > button.btn`), **never of the text** of the page.
+Names with digits are left out, since they are usually generated or belong to a row. If your ids
+or classes hold personal data, do not turn this on.
+
+- An answer is any change in the document, a scroll, a field that changes, a page or window that
+  opens, or media that plays. A page that is always moving (a clock, a ticker) hides dead clicks.
+- A button that only changes a `<canvas>`, or copies text without saying so, does look dead. Put
+  `data-argos-ignore` on it, or on any element around it, to report nothing from there.
+- Three fast clicks on a "+" or a "next" count as rage: they need the same attribute.
+- Clicks in fields, with the keyboard, or that select text are not counted. At most 20 of these
+  events leave per page load.
+- They do not count as interactions of the visit, so they do not change the bounce rate.
 
 ### Outbound links, file downloads and 404s
 

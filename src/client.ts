@@ -2,6 +2,7 @@ import { browserProps, campaignProps } from './context.js';
 import { eventsUrl, identifyUrl, resolveEndpoint, type Endpoint } from './dsn.js';
 import { uuidv4 } from './ids.js';
 import { ClickTracker, markedClick, type ClickReader } from './clicks.js';
+import { FrustrationTracker } from './frustration.js';
 import { linkReader, originAndPath } from './links.js';
 import { EngagementTracker, type EngagementReport } from './engagement.js';
 import { claimPage, PageviewTracker } from './pageviews.js';
@@ -33,6 +34,7 @@ export class ArgosClient {
   private readonly engagement: EngagementTracker | undefined;
   private page: { id: string; path: string; sessionId: string } | undefined;
   private readonly clicks: ClickTracker | undefined;
+  private readonly frustration: FrustrationTracker | undefined;
   private readonly vitals: VitalsCollector | undefined;
   private readonly deprecations: DeprecationCollector | undefined;
   private readonly log: Log | undefined;
@@ -101,6 +103,13 @@ export class ArgosClient {
       this.clicks.start();
     }
 
+    if (options.autoFrustration === true) {
+      this.frustration = new FrustrationTracker(
+        (name, props) => this.queue(name, props) !== undefined,
+      );
+      this.frustration.start();
+    }
+
     if (options.webVitals !== false) {
       this.vitals = new VitalsCollector((report) => {
         const props: Props = {
@@ -109,7 +118,7 @@ export class ArgosClient {
           rating: report.rating,
         };
         const path = (globalThis.location as Location | undefined)?.pathname;
-        if (path) props.path = path;
+        if (path) props.path = withoutSecrets(path);
         this.track('web_vital', props);
       });
       this.vitals.start();
@@ -360,6 +369,7 @@ export class ArgosClient {
     this.detach();
     this.pageviews?.stop();
     this.clicks?.stop();
+    this.frustration?.stop();
     this.vitals?.stop();
     this.deprecations?.stop();
     this.transport.stop();
