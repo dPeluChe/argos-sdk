@@ -268,6 +268,16 @@ instrumentFetch();`;
     expect(await ids('check')).toEqual(['errors-visit-unseen']);
   });
 
+  it('says that argosBeforeSend is imported and never used', async () => {
+    const code = WIRED.replace(
+      'beforeSend: argosBeforeSend',
+      'beforeSend: (event) => scrub(event)',
+    );
+    await put({ 'package.json': web(), 'src/argos.ts': code });
+    const doubt = (await report()).apps[0].findings.find((f) => f.id === 'errors-visit-unseen');
+    expect(doubt?.why).toContain('imported here and never used');
+  });
+
   it('does not ask an app that only talks to Convex to mark its requests', async () => {
     const bare = WIRED.replace('instrumentFetch();', '').replace(', instrumentFetch', '');
     await put({ 'package.json': web({ convex: '1' }), 'src/argos.ts': bare });

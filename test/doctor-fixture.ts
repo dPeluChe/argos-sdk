@@ -27,7 +27,8 @@ export function useRepo(): void {
     await put({
       'src/main.ts': "import './argos';",
       'vite.config.ts': "export default { build: { sourcemap: 'hidden' } };",
-      'scripts/deploy.sh': "argos-sourcemaps upload dist\nfind dist -name '*.map' -delete\n",
+      'scripts/deploy.sh':
+        "argos-sourcemaps upload --release $R dist\nfind dist -name '*.map' -delete\n",
     });
   });
 

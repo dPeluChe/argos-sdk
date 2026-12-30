@@ -96,12 +96,36 @@ describe('source maps', () => {
     ['--release "other@$V" \\\n  dist', "'web@1'", true],
     ['--release "admin@$V" a\nargos-sourcemaps upload --release "web@$V"', "'web@1'", false],
     ['--release "$R"', "'web@1'", false],
+    ['--release "$R"\nR="web@$V"', "'web@1'", false],
+    ['--release "$R"\nR="other@$V"', "'web@1'", true],
     ['--release "other@$V"', 'env.RELEASE', false],
-    ['dist', "'web@1'", false],
+    ['--release "$R"\nR="api@$V"\nR="web@$V"', "'web@1'", false],
+    ['--release "$R"\nR=$(read)\nx={ R: "bot@1" }', "'web@1'", false],
+    ['"$@"\nsh deploy.sh --release "web@$V"', "'web@1'", false],
+    ['dist', "'web@1'", true],
+    ['dist\nARGOS_RELEASE=web@1', "'web@1'", false],
   ])('compares the upload %s with the release %s', (flag, release, differs) => {
     const build = { 'vite.config.ts': VITE, 'deploy.sh': `argos-sourcemaps upload ${flag}` };
     const found = check(['vite'], build, undefined, { release });
     expect(found.includes('check maps-release')).toBe(differs);
+  });
+
+  it('asks no release of the upload of another tool', () => {
+    const upload = 'sentry-cli --url https://argos.example.com sourcemaps upload dist';
+    const build = { 'vite.config.ts': VITE, 'deploy.sh': upload };
+    expect(check(['vite'], build)).not.toContain('check maps-release');
+  });
+
+  it('follows the release of an upload to its variable', () => {
+    const script = (value: string): string =>
+      `const rel = ${value};\nspawnSync('npx', ['argos-sourcemaps', 'upload', '--release', rel]);`;
+    const found = (value: string): string[] =>
+      check(['vite'], { 'vite.config.ts': VITE, 'scripts/up.mjs': script(value) }, undefined, {
+        release: "'web@1'",
+      });
+    expect(found('`other@${sha}`')).toContain('check maps-release');
+    expect(found('`web@${sha}`')).not.toContain('check maps-release');
+    expect(found('read()')).not.toContain('check maps-release');
   });
 
   it('reads the release of an upload started from JavaScript', () => {
@@ -148,7 +172,7 @@ describe('source maps', () => {
       "console.log('[argos-sourcemaps] no maps');\nspawnSync('npx', ['argos-sourcemaps', '--version']);\n";
     const build = { 'vite.config.ts': VITE, 'postbuild.sh': DELETE, 'scripts/build.mjs': script };
     expect(check(['vite'], build)).toEqual(['check maps-upload']);
-    const real = script.replace("'--version'", "'upload', dist");
+    const real = script.replace("'--version'", "'upload', '--release', r, dist");
     expect(check(['vite'], { ...build, 'scripts/build.mjs': real })).toEqual(['ok maps-upload']);
   });
 
@@ -257,7 +281,7 @@ describe('source maps', () => {
         'next.config.mjs':
           'export default { productionBrowserSourceMaps: Boolean(process.env.T) };',
         'scripts/deploy.mjs':
-          "run('npx', ['argos-sourcemaps', 'upload']);\nconst m = all.filter((f) => f.endsWith('.map'));\nfor (const f of m) rmSync(f);",
+          "run('npx', ['argos-sourcemaps', 'upload', '--release', r]);\nconst m = all.filter((f) => f.endsWith('.map'));\nfor (const f of m) rmSync(f);",
       },
     ],
     [
