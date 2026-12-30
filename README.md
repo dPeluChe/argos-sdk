@@ -758,6 +758,7 @@ or classes hold personal data, do not turn this on.
   opens, or media that plays. A page that is always moving (a clock, a ticker) hides dead clicks.
 - A button that only changes a `<canvas>`, or copies text without saying so, does look dead. Put
   `data-argos-ignore` on it, or on any element around it, to report nothing from there.
+- Three fast clicks on a "+" or a "next" count as rage: they need the same attribute.
 - Clicks in fields, with the keyboard, or that select text are not counted. At most 20 of these
   events leave per page load.
 - They do not count as interactions of the visit, so they do not change the bounce rate.

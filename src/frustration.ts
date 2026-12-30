@@ -1,4 +1,5 @@
 import { closestOnPath } from './clicks.js';
+import { withoutSecrets } from './secrets.js';
 import type { Props } from './types.js';
 
 /** Clicks inside an element with this attribute are never reported here. */
@@ -29,7 +30,9 @@ const ANSWERS = [
   'pause',
   'visibilitychange',
 ];
-const WINDOW_ANSWERS = ['blur', 'pagehide', 'popstate', 'hashchange'];
+const WINDOW_ANSWERS = ['blur', 'beforeunload', 'pagehide', 'popstate', 'hashchange'];
+/** Pressing the tab or page one is already on has nothing to change. */
+const CURRENT = '[aria-selected=true],[aria-current]:not([aria-current=false])';
 
 const MAX_SELECTOR = 200;
 const MAX_DEPTH = 4;
@@ -67,17 +70,23 @@ function describe(node: Element): { text: string; unique: boolean } {
 
 const DOWNLOAD_OR_TAB = 'a[download],a[target]:not([target=""],[target=_self])';
 
-/** Opens a tab, a file or another program: nothing on this page has to change. */
-function leavesThePage(target: Element, event: MouseEvent): boolean {
+/**
+ * True when the browser answers by itself, outside this page: a new tab, a file,
+ * another program. `link` is the one around the click, which may hold a button.
+ */
+function leavesThePage(link: Element | undefined, event: MouseEvent): boolean {
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return true;
-  if (target.matches(DOWNLOAD_OR_TAB)) return true;
-  const href = target.getAttribute('href');
-  return href !== null && /^[a-z][a-z+.-]*:/i.test(href) && !/^(https?|javascript):/i.test(href);
+  if (!link) return false;
+  const href = link.getAttribute('href') ?? '';
+  return (
+    link.matches(DOWNLOAD_OR_TAB) ||
+    (/^[a-z][a-z+.-]*:/i.test(href) && !/^(https?|javascript):/i.test(href))
+  );
 }
 
-function followedByBrowser(target: Element, event: Event): boolean {
-  if (event.defaultPrevented || !(target instanceof HTMLAnchorElement)) return false;
-  const href = target.getAttribute('href') ?? '';
+/** A link that loads another page unless a handler takes over. */
+function navigates(link: Element | undefined): boolean {
+  const href = link?.getAttribute('href') ?? '';
   return href !== '' && !href.startsWith('#') && !/^javascript:/i.test(href);
 }
 
@@ -89,13 +98,14 @@ function followedByBrowser(target: Element, event: Event): boolean {
 export class FrustrationTracker {
   private streak = { count: 0, at: 0, x: 0, y: 0 };
   private left = MAX_PER_PAGE_LOAD;
-  private pending: { target: Element; selector: string; path: string; event: Event } | undefined;
+  private pending: { selector: string; path: string; event: Event; navigates: boolean } | undefined;
   private observer: MutationObserver | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private answered = false;
   private submit: Event | undefined;
 
-  constructor(private readonly emit: (name: string, props: Props) => void) {}
+  /** `emit` answers whether the event was taken: one refused for consent costs nothing. */
+  constructor(private readonly emit: (name: string, props: Props) => boolean) {}
 
   start(): void {
     const doc = globalThis.document as Document | undefined;
@@ -118,12 +128,13 @@ export class FrustrationTracker {
   private readonly onClick = (event: MouseEvent): void => {
     // detail 0 is the keyboard or a script, which have no spot on the page.
     if (this.left <= 0 || event.detail === 0 || closestOnPath(event, IGNORE)) return;
-    const path = location.pathname;
+    const path = withoutSecrets(location.pathname);
     this.rage(event, path);
     const target = closestOnPath(event, ACTIONABLE);
-    if (!target || this.pending || leavesThePage(target, event)) return;
+    const link = closestOnPath(event, 'a[href]');
+    if (!target || this.pending || target.matches(CURRENT) || leavesThePage(link, event)) return;
     if (!this.observer) this.watch(event);
-    this.pending = { target, selector: selectorOf(target), path, event };
+    this.pending = { selector: selectorOf(target), path, event, navigates: navigates(link) };
   };
 
   private rage(event: MouseEvent, path: string): void {
@@ -136,12 +147,12 @@ export class FrustrationTracker {
     if (count !== RAGE_CLICKS || closestOnPath(event, FIELDS)) return;
     if (getSelection()?.isCollapsed === false) return;
     const target = closestOnPath(event, ACTIONABLE) ?? closestOnPath(event, '*');
-    if (target) this.report('rage_click', selectorOf(target), path);
+    const selector = target && selectorOf(target);
+    if (selector) this.report('rage_click', selector, path);
   }
 
   private report(name: string, selector: string, path: string): void {
-    this.left -= 1;
-    this.emit(name, { selector, path });
+    if (this.emit(name, { selector, path })) this.left -= 1;
   }
 
   private watch(event: Event): void {
@@ -168,6 +179,7 @@ export class FrustrationTracker {
 
   private readonly onAnswer = (): void => {
     this.answered = true;
+    this.observer?.disconnect();
   };
 
   private readonly onTimeout = (): void => {
@@ -176,7 +188,8 @@ export class FrustrationTracker {
     this.unwatch();
     // A form or a link no handler took over: the browser is loading the next page.
     const leaving = submit && !submit.defaultPrevented;
-    if (!pending || answered || leaving || followedByBrowser(pending.target, pending.event)) return;
+    if (!pending || answered || leaving || (pending.navigates && !pending.event.defaultPrevented))
+      return;
     this.report('dead_click', pending.selector, pending.path);
   };
 

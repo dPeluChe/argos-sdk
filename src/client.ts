@@ -104,9 +104,9 @@ export class ArgosClient {
     }
 
     if (options.autoFrustration === true) {
-      this.frustration = new FrustrationTracker((name, props) => {
-        this.queue(name, props);
-      });
+      this.frustration = new FrustrationTracker(
+        (name, props) => this.queue(name, props) !== undefined,
+      );
       this.frustration.start();
     }
 
@@ -118,7 +118,7 @@ export class ArgosClient {
           rating: report.rating,
         };
         const path = (globalThis.location as Location | undefined)?.pathname;
-        if (path) props.path = path;
+        if (path) props.path = withoutSecrets(path);
         this.track('web_vital', props);
       });
       this.vitals.start();

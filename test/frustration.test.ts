@@ -24,7 +24,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   document.body.innerHTML = '';
   sent = [];
-  tracker = new FrustrationTracker((name, props) => sent.push([name, props]));
+  tracker = new FrustrationTracker((name, props) => sent.push([name, props]) > 0);
   tracker.start();
 });
 
@@ -57,6 +57,7 @@ describe('dead clicks', () => {
     ],
     ['scrolls', () => document.dispatchEvent(new Event('scroll'))],
     ['changes the hash', () => window.dispatchEvent(new Event('hashchange'))],
+    ['starts loading another', () => window.dispatchEvent(new Event('beforeunload'))],
     ['opens a window', () => window.dispatchEvent(new Event('blur'))],
     ['plays a video', () => $('video').dispatchEvent(new Event('play'))],
   ])('is quiet when the page %s', async (_what, answer) => {
@@ -97,11 +98,15 @@ describe('dead clicks', () => {
       '<a href="mailto:a@b.co">x</a>',
       '<a href="/f" download>x</a>',
       '<a href="/f" target="_blank">x</a>',
+      '<a href="/f" download><button>x</button></a>',
+      '<a href="mailto:a@b.co"><button>x</button></a>',
+      '<a href="/slow"><button>x</button></a>',
+      '<button role="tab" aria-selected="true">x</button>',
       '<p>plain text</p>',
       '<div data-argos-ignore><button>x</button></div>',
     ]) {
       document.body.innerHTML = html;
-      await click('a, p, button');
+      await click('button, a, p');
       await wait();
     }
     document.body.innerHTML = '<button>x</button>';
@@ -161,6 +166,16 @@ describe('rage clicks', () => {
     for (let i = 0; i < 3; i += 1) await click('p');
     expect(sent).toEqual([]);
   });
+});
+
+it('masks a secret in the path', async () => {
+  const value = 'abc123'.repeat(2);
+  vi.stubGlobal('location', { pathname: `/reset;token=${value}/x` });
+  document.body.innerHTML = '<button>x</button>';
+  await click('button');
+  await wait();
+  expect(JSON.stringify(sent)).toContain('/reset;token=');
+  expect(JSON.stringify(sent)).not.toContain(value);
 });
 
 it('stops at twenty per page load', async () => {
