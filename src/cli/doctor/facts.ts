@@ -1,9 +1,7 @@
-import { posix } from 'node:path';
 import { SDK, type App } from './repo.js';
 import {
   appears,
   callsOf,
-  functionAround,
   lineOf,
   mentions,
   quoted,
@@ -21,7 +19,7 @@ const NODE_SENTRY = /^@sentry\/(?:node|bun|deno|nestjs|aws-serverless|google-clo
 /** They start Sentry from the config of the framework, or a script tag does. */
 const SENTRY_ELSEWHERE = /@sentry\/(?:astro|nuxt|sveltekit|gatsby)\b|\bsentry-cdn\.com\b/;
 
-const dependsOn = (app: App, pattern: RegExp): boolean =>
+export const dependsOn = (app: App, pattern: RegExp): boolean =>
   Object.keys(app.deps).some((name) => pattern.test(name));
 
 export type State = 'on' | 'off' | 'unknown';
@@ -46,56 +44,6 @@ export function uses(app: App, module: string, ...names: string[]): State {
     (entry) => entry.opaque || names.some((n) => entry.names.has(n) && mentions(entry, n)),
   );
   return hidden ? 'unknown' : 'off';
-}
-
-/** Files a framework, a page or a bundler loads by their name or their folder. */
-const ENTRY =
-  /(?:^|\/)(?:(?:main|index|app|_app|_layout|application|sentry\.client\.config|client|root|layout|page|template|providers?)\.\w+|(?:\+|instrumentation|hooks\.|gatsby-|entry[.-])[^/]*|(?:plugins|pages|routes|boot|middleware)\/.*|[^/]*\.(?:vue|svelte|astro|html))$/i;
-/** A template names a function inside a string, which the mask hides. */
-const TEMPLATE = /\.(?:vue|svelte|astro|html)$/;
-/** Called by the framework, wherever they are. */
-const HOOKS = /^(?:load|loader|clientLoader|register|setup|bootstrap|onClientEntry)$/;
-
-const count = (text: string, pattern: RegExp): number => text.match(pattern)?.length ?? 0;
-
-function isImported(app: App, { path }: Source): boolean {
-  // A shared package is loaded by its own name, and the app depends on it.
-  const shared = app.label !== '.' && !path.startsWith(`${app.label}/`);
-  if (shared || path.startsWith('../') || ENTRY.test(path)) return true;
-  const plain = posix.basename(path).replace(/\.\w+$/, '');
-  const file = quoted(plain);
-  const folder = quoted(path.split('/').at(-2) ?? '');
-  const named = new RegExp(
-    `['"\`][^'"\`\\n]*(?<![\\w.-])${file}(?:\\.\\w+)?(?:\\?[^'"\`\\n]*)?['"\`]`,
-  );
-  // import.meta.glob and the like load a folder without naming its files.
-  const glob = new RegExp(`(?<![\\w.-])${folder}/(?:\\*|\\$\\{)`);
-  const built = new RegExp(`(?<![\\w.-])${file}\\.\\w+(?![\\w-])`, 'g');
-  return (
-    app.sources.some(
-      (source) =>
-        source.path !== path &&
-        ((source.text.includes(plain) && named.test(source.bare)) ||
-          (folder !== '' && glob.test(source.text))),
-    ) || configured(app.build, built).length > 0
-  );
-}
-
-/** Why a call may never run: nothing imports its file, or nothing names its function again. */
-export function idle(app: App, { source, offset }: Options): string | undefined {
-  if (!isImported(app, source)) return `nothing here imports ${source.path}`;
-  const name = functionAround(source, offset);
-  if (name === undefined || HOOKS.test(name) || /(?:^|\/)\+/.test(source.path)) return undefined;
-  const word = new RegExp(`(?<![\\w$])${quoted(name)}(?![\\w$])`, 'g');
-  const clause = /\b(?:import|export)\s*(?:type\s*)?\{[^{}]*\}/g;
-  const named = app.sources.some((file) => {
-    if (!file.text.includes(name)) return false;
-    // Under another name it cannot be told apart, so it counts as called.
-    const plain = (text: string): string => (/\bas\b/.test(text) ? text : '');
-    const text = TEMPLATE.test(file.path) ? file.text : file.masked.replace(clause, plain);
-    return count(text, word) > (file === source ? 1 : 0);
-  });
-  return named ? undefined : `it is inside ${name}(), and nothing here calls that`;
 }
 
 export interface Facts {
@@ -137,6 +85,30 @@ export function stateOf(options: Options[], key: string): State {
   const off = /^(?:false|undefined|null|0|''|""|``)$/;
   if (values.some((value) => value !== undefined && !off.test(value))) return 'on';
   return options.some((o) => o.open && !o.keys.has(key)) ? 'unknown' : 'off';
+}
+
+/** The text of a release, following constants to where the app writes it; none if it is lost. */
+export function releaseOf(app: App, { keys, source }: Options): string | undefined {
+  const plain = (text: string | undefined): string | undefined =>
+    text?.trim().replace(/!$|\s+as\s+\w+$/, '');
+  const follow = (value: string | undefined, from: Source, left: number): string | undefined => {
+    if (value === undefined || !/^[\w$]+$/.test(value)) return value;
+    if (left === 0) return undefined;
+    const alias = new RegExp(`([\\w$]+)\\s+as\\s+${quoted(value)}(?![\\w$])`).exec(from.bare)?.[1];
+    const name = alias ?? value;
+    const constant = new RegExp(`\\bconst\\s+${quoted(name)}\\s*(?::[^=]*)?=\\s*([^;\\n]+)`);
+    const read = (file: Source): string | undefined => {
+      const text = file.text.includes(name) ? plain(constant.exec(file.bare)?.[1]) : undefined;
+      return follow(text, file, left - 1);
+    };
+    const own = alias === undefined ? read(from) : undefined;
+    if (own !== undefined) return own;
+    const found = new Set(app.sources.filter((file) => file !== from).map(read));
+    found.delete(undefined);
+    // Two constants of one name: which one it imports is not known here.
+    return found.size === 1 ? [...found][0] : undefined;
+  };
+  return follow(plain(keys.get('release')), source, 3);
 }
 
 /** Matches of a pattern outside comments, in a script, a Dockerfile, a workflow or a config. */

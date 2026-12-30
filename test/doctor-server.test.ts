@@ -17,6 +17,7 @@ function check(deps: string[], code: string, build: Record<string, string> = {})
     installed: undefined,
     manager: 'npm',
     sdkIn: '.',
+    parts: [],
     unread: 0,
   };
   return serverChecks({ app, newest: undefined }).map((f) => `${f.level} ${f.id}`);
@@ -87,6 +88,7 @@ it('says where a token is, and never what it is', () => {
       installed: undefined,
       manager: 'npm',
       sdkIn: '.',
+      parts: [],
       unread: 0,
     },
     newest: undefined,

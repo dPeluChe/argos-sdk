@@ -121,7 +121,8 @@ npx --package https://github.com/dPeluChe/argos-sdk/releases/download/v<VERSION>
   whether events, release and source maps arrive.
 
 What a repo decides not to use goes in `.argos.json`, next to the `package.json` of the app, so
-nobody is asked twice. The command reads that file and never writes it:
+nobody is asked twice. A doubt has its own id, as in `release-unseen`: skipping it still lets
+the command say when the release is missing. The command reads that file and never writes it:
 
 ```json
 {
@@ -864,7 +865,9 @@ export default function NotFound() {
 ```
 
 In React Router or Vue Router, call it from the catch-all route's component on
-mount. All three events wait for consent like any other.
+mount. If that route redirects, pass the address that was asked for,
+`notFound(pathname)`: by the time it runs, `location` can hold the new one. A
+nested route without its own catch-all reports nothing. All three events wait for consent like any other.
 
 ### Deprecations, while there is still time
 

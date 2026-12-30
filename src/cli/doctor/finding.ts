@@ -17,6 +17,10 @@ export interface Finding {
   readme?: string;
 }
 
+/** Ends the id of a doubt: the code does not show whether it is there. */
+export const UNSEEN = '-unseen';
+const DOUBTS = ['environment', 'errors-visit', 'not-found', 'pageviews', 'release', 'trace-fetch'];
+
 /** Every id a check can use, so a typo in .argos.json is told and not ignored. */
 export const IDS = new Set([
   'agent-flush',
@@ -25,10 +29,12 @@ export const IDS = new Set([
   'argos-json',
   'browser-errors',
   'browser-init',
+  'clicks-unmarked',
   'environment',
   'errors-visit',
   'maps-build',
   'maps-public',
+  'maps-release',
   'maps-server',
   'maps-upload',
   'not-found',
@@ -47,7 +53,11 @@ export const IDS = new Set([
   'token-in-code',
   'trace-fetch',
   'unread',
+  ...DOUBTS.map((id) => id + UNSEEN),
 ]);
+
+/** 0.19.0 had one id for every doubt; a repo that skipped it still skips them all. */
+export const ALL_UNSEEN = 'options-elsewhere';
 
 export interface Context {
   app: App;

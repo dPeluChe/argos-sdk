@@ -1,82 +1,23 @@
 // @vitest-environment node
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, readdir, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Report } from '../src/cli/doctor/report.js';
+import { describe, expect, it } from 'vitest';
 import { run } from '../src/cli/doctor/run.js';
+import {
+  WIRED,
+  doctor,
+  ids,
+  manifest,
+  put,
+  report,
+  root,
+  sdk,
+  url,
+  useRepo,
+  web,
+} from './doctor-fixture.js';
 
-const url = (v: string): string =>
-  `https://github.com/dPeluChe/argos-sdk/releases/download/v${v}/argos-browser-${v}.tgz`;
-
-const WIRED = `
-import * as Sentry from '@sentry/browser';
-import { argosBeforeSend, init, instrumentFetch } from '@argos/browser';
-init({ dsn, release, environment, autoPageviews: true });
-instrumentFetch();
-Sentry.init({ dsn, release, environment, beforeSend: argosBeforeSend });
-`;
-
-let root: string;
-
-beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'argos-doctor-'));
-  await mkdir(join(root, '.git'));
-  // Source maps have their own test file.
-  await put({
-    'src/main.ts': "import './argos';",
-    'vite.config.ts': "export default { build: { sourcemap: 'hidden' } };",
-    'scripts/deploy.sh': "argos-sourcemaps upload dist\nfind dist -name '*.map' -delete\n",
-  });
-});
-
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
-});
-
-async function put(files: Record<string, string>): Promise<void> {
-  for (const [path, content] of Object.entries(files)) {
-    await mkdir(join(root, path, '..'), { recursive: true });
-    await writeFile(join(root, path), content);
-  }
-}
-
-function manifest(dependencies: Record<string, string>): string {
-  return JSON.stringify({ name: 'app', dependencies });
-}
-
-const web = (extra: Record<string, string> = {}): string =>
-  manifest({ '@argos/browser': url('0.18.0'), '@sentry/browser': '^11.0.0', vite: '8', ...extra });
-
-const sdk = (version: string): string => JSON.stringify({ name: '@argos/browser', version });
-
-async function doctor(args: string[] = [], newest = '0.18.0') {
-  const out: string[] = [];
-  const err: string[] = [];
-  const fetch = vi.fn(() =>
-    Promise.resolve(
-      new Response(null, {
-        status: 302,
-        headers: { location: `https://github.com/dPeluChe/argos-sdk/releases/tag/v${newest}` },
-      }),
-    ),
-  );
-  const code = await run(['doctor', root, ...args], {
-    fetch,
-    out: (line) => out.push(line),
-    err: (line) => err.push(line),
-  });
-  return { code, text: out.join('\n'), err: err.join('\n'), fetch };
-}
-
-async function report(newest?: string): Promise<Report> {
-  return JSON.parse((await doctor(['--json'], newest)).text) as Report;
-}
-
-async function ids(level: string, app = 0): Promise<string[]> {
-  const { apps } = await report();
-  return apps[app].findings.filter((f) => f.level === level).map((f) => f.id);
-}
+useRepo();
 
 describe('argos doctor', () => {
   it('has nothing left to ask of a wired app', async () => {
@@ -116,7 +57,7 @@ describe('argos doctor', () => {
     [
       'the hook is a function from elsewhere',
       WIRED.replace('beforeSend: argosBeforeSend', 'beforeSend: scrub'),
-      'options-elsewhere',
+      'errors-visit-unseen',
     ],
     [
       'JSX text hides a call through the namespace',
@@ -217,9 +158,18 @@ describe('argos doctor', () => {
       'src/argos.ts': WIRED.replaceAll('release, environment', '...config'),
     });
     expect(await ids('todo')).toEqual([]);
+    expect(await ids('check')).toEqual(['release-unseen', 'environment-unseen']);
     const { text } = await doctor();
-    expect(text).toContain('Confirm by hand: events name their release; events name their env');
+    expect(text).toContain('Confirm by hand: events name their release  [release-unseen]');
     expect(text).toContain('src/argos.ts:4, src/argos.ts:6');
+    expect(text).toContain('When done, write .argos.json');
+    const skip = { 'release-unseen': 'same constant' };
+    const { version } = await report();
+    await put({ '.argos.json': JSON.stringify({ reviewed: version, skip }) });
+    expect(await ids('check')).toEqual(['environment-unseen']);
+    const again = (await doctor()).text;
+    expect(again).not.toContain('When done, write');
+    expect(again).toContain('goes in the "skip" of .argos.json');
   });
 
   it('points at the route that catches a 404', async () => {
@@ -235,77 +185,6 @@ describe('argos doctor', () => {
       'src/routes.tsx': `import { notFound } from '@argos/browser';\nnotFound();\n${routes}`,
     });
     expect(await ids('todo')).toEqual([]);
-  });
-
-  it('does not take an import for a call', async () => {
-    await put({
-      'package.json': web({ 'react-router-dom': '7', next: '16' }),
-      'src/argos.ts': WIRED.replace('instrumentFetch();', ''),
-      'src/lost.tsx':
-        "import { notFound, instrumentFetch } from '@argos/browser';\n// notFound();\nexport const Lost = 1;",
-    });
-    expect(await ids('todo')).toEqual(expect.arrayContaining(['not-found', 'trace-fetch']));
-  });
-
-  it.each([
-    ['nothing calls', '', true],
-    ['nothing calls, only imports', "import { start } from './argos';", true],
-    ['another file calls', "import { start } from './argos';\nstart();", false],
-    ['another file calls by another name', "import { start as go } from './argos';\ngo();", false],
-  ])('looks at init() inside a function that %s', async (_, main, asks) => {
-    const inside = WIRED.replace('\ninit(', '\nexport function start() {\n  init(');
-    await put({ 'package.json': web(), 'src/argos.ts': `${inside}\n}`, 'src/main.ts': main });
-    expect((await ids('check')).includes('browser-init')).toBe(asks);
-  });
-
-  it.each([
-    ['(function boot() {\n  init({});\n})();'],
-    ["window.addEventListener('load', function onLoad() {\n  init({});\n});"],
-    ["const Banner = () => <p>Don't {a && <b>{b}</b>}</p>;\ninit({});"],
-    ['export async function clientLoader() {\n  init({});\n}'],
-    ['const ready = (async () => {\n  init({});\n})();'],
-    ["const on = (typeof window !== 'undefined') && init({});"],
-    ['export const start = async (dsn: string): Promise<void> => {\n  init({});\n};\nstart();'],
-  ])('does not doubt init() in %s', async (code) => {
-    const text = `import { init } from '@argos/browser';\n${code}`;
-    await put({ 'package.json': web(), 'src/argos.ts': text });
-    expect(await ids('ok')).toContain('browser-init');
-  });
-
-  it.each([
-    ['sentry.client.config.ts', {}],
-    ['app/_layout.tsx', {}],
-    ['src/track.worker.ts', { 'src/main.ts': "import W from './track.worker?worker';" }],
-    ['src/widget.ts', { 'scripts/build.sh': 'esbuild src/widget.ts --bundle' }],
-  ] as [string, Record<string, string>][])('knows that %s is loaded', async (path, files) => {
-    const text = "import { init } from '@argos/browser';\ninit({});";
-    await put({ 'package.json': web(), [path]: text, ...files });
-    expect(await ids('ok')).toContain('browser-init');
-  });
-
-  it('sees a function that a template names', async () => {
-    const vue =
-      "<script setup>\nimport { init } from '@argos/browser';\nfunction start() {\n  init({});\n}\n</script>\n";
-    await put({ 'package.json': web({ vue: '3' }), 'src/Lost.vue': vue });
-    expect(await ids('check')).toContain('browser-init');
-    await put({ 'src/Lost.vue': `${vue}<template><Banner @accept="start" /></template>` });
-    expect(await ids('ok')).toContain('browser-init');
-  });
-
-  it.each([
-    ['the file is not imported', { 'src/main.ts': "// import './argos';" }],
-    [
-      'nobody renders the provider',
-      {
-        'src/argos.ts': WIRED.replace(
-          /\ninit\([^]*$/,
-          '\nexport function P({ children }: { children: ReactNode }) {\n  init({});\n  Sentry.init({});\n}\n',
-        ),
-      },
-    ],
-  ] as [string, Record<string, string>][])('doubts both when %s', async (_, files) => {
-    await put({ 'package.json': web(), 'src/argos.ts': WIRED, ...files });
-    expect(await ids('check')).toEqual(expect.arrayContaining(['browser-init', 'browser-errors']));
   });
 
   it('wants one release for the visits and for the errors', async () => {
@@ -325,6 +204,68 @@ describe('argos doctor', () => {
     expect(await level(releases('env.A', 'env.A as string'))).toBeUndefined();
     expect(await level(releases('lost', 'env.A'))).toBeUndefined();
     expect(await level(`const R = 'web@1';\n${releases('R', "'web@1'")}`)).toBeUndefined();
+    const twice = `const R = env.A;\nconst S = R;\n${releases('R', 'S')}`;
+    expect(await level(twice)).toBeUndefined();
+  });
+
+  it('follows a release imported under another name', async () => {
+    const errors = `
+import * as Sentry from '@sentry/browser';
+import { argosBeforeSend } from '@argos/browser';
+import { RELEASE as APP_RELEASE } from './argos';
+const RELEASE = 'mine';
+Sentry.init({ dsn, release: APP_RELEASE, environment, beforeSend: argosBeforeSend });`;
+    const visits = (release: string): string => `
+import { init, instrumentFetch } from '@argos/browser';
+import './errors';
+export const RELEASE = ${release};
+init({ dsn, release: 'web@1', environment, autoPageviews: true });
+instrumentFetch();`;
+    const differs = async (release: string): Promise<boolean> => {
+      await put({
+        'package.json': web(),
+        'src/argos.ts': visits(release),
+        'src/errors.ts': errors,
+      });
+      return (await ids('todo')).includes('release-differs');
+    };
+    expect(await differs("'web@1'")).toBe(false);
+    expect(await differs("'web@2'")).toBe(true);
+  });
+
+  const hooked = (hook: string): string =>
+    WIRED.replace('argosBeforeSend, ', '').replace('beforeSend: argosBeforeSend', hook);
+
+  it.each([
+    'beforeSend(event) { return event; }',
+    'beforeSend: (event) => event',
+    'beforeSend: async ({ user, ...event }) => ({ ...event, tag })',
+    'beforeSend: function (event) { if (event.user) { delete event.user; } return (event); }',
+    'beforeSend: (event: Event): Event | null => (event.type ? null : event)',
+  ])('wants argosBeforeSend in %s', async (hook) => {
+    await put({ 'package.json': web(), 'src/argos.ts': hooked(hook) });
+    expect(await ids('todo')).toEqual(['errors-visit']);
+  });
+
+  it.each([
+    'beforeSend: hook',
+    'beforeSend',
+    'beforeSend: telemetry.hook',
+    'beforeSend: (event) => scrub(event)',
+    'beforeSend(event) { return scrub<Event>(event); }',
+    'beforeSend: (event) => scrub!(event)',
+    'beforeSend: (event) => (scrub as any)(event)',
+    'beforeSend: (event) => this.hook(event)',
+    'beforeSend: (event) => hook?.(event) ?? event',
+    'beforeSend: (event) => new Cleaner().run(event)',
+    'beforeSend: (event) => [scrub, strip].reduce((e, f) => f(e), event)',
+    "beforeSend: (event) => import('@acme/telemetry').then((m) => m.hook(event))",
+    'beforeSend: prod ? scrub : (event) => event',
+    'beforeSend: (prod ? scrub : undefined)',
+  ])('cannot tell what %s calls', async (hook) => {
+    await put({ 'package.json': web(), 'src/argos.ts': hooked(hook) });
+    expect(await ids('todo')).toEqual([]);
+    expect(await ids('check')).toEqual(['errors-visit-unseen']);
   });
 
   it('does not ask an app that only talks to Convex to mark its requests', async () => {

@@ -10,9 +10,11 @@ function check(
   deps: string[],
   build: Record<string, string>,
   sentry = '@sentry/browser',
-  { label = '.', home = '.', script = 'vite build' } = {},
+  { label = '.', home = '.', script = 'vite build', release = 'r' } = {},
 ) {
-  const sources = [file('src/a.ts', `import * as S from '${sentry}';\nS.init({ dsn });`)];
+  const sources = [
+    file('src/a.ts', `import * as S from '${sentry}';\nS.init({ dsn, release: ${release} });`),
+  ];
   const app: App = {
     dir: '/x',
     label,
@@ -27,6 +29,7 @@ function check(
     installed: undefined,
     manager: 'npm',
     sdkIn: '.',
+    parts: [],
     unread: 0,
   };
   return mapChecks({ app, newest: undefined }).map((f) => `${f.level} ${f.id}`);
@@ -87,15 +90,66 @@ describe('source maps', () => {
     expect(performance.now() - start).toBeLessThan(5000);
   });
 
+  it.each([
+    ['--release `web@${sha}`', '`web@${v}`', false],
+    ['--release `other@${sha}`', '`web@${v}`', true],
+    ['--release "other@$V" \\\n  dist', "'web@1'", true],
+    ['--release "admin@$V" a\nargos-sourcemaps upload --release "web@$V"', "'web@1'", false],
+    ['--release "$R"', "'web@1'", false],
+    ['--release "other@$V"', 'env.RELEASE', false],
+    ['dist', "'web@1'", false],
+  ])('compares the upload %s with the release %s', (flag, release, differs) => {
+    const build = { 'vite.config.ts': VITE, 'deploy.sh': `argos-sourcemaps upload ${flag}` };
+    const found = check(['vite'], build, undefined, { release });
+    expect(found.includes('check maps-release')).toBe(differs);
+  });
+
+  it('reads the release of an upload started from JavaScript', () => {
+    const script = "spawnSync('npx', ['argos-sourcemaps', 'upload', '--release', `other@${sha}`]);";
+    const build = { 'vite.config.ts': VITE, 'scripts/up.mjs': script };
+    expect(check(['vite'], build, undefined, { release: "'web@1'" })).toContain(
+      'check maps-release',
+    );
+  });
+
   it('does not vouch for an upload that nothing runs', () => {
     const config = { 'vite.config.ts': VITE, 'scripts/maps.sh': UPLOAD + DELETE };
     expect(check(['vite'], config)).toEqual(['check maps-upload']);
     for (const line of ['RUN sh scripts/maps.sh', '# scripts/maps.sh\nRUN sh ./scripts/maps.sh']) {
       expect(check(['vite'], { ...config, Dockerfile: line })).toEqual(['ok maps-upload']);
     }
-    expect(check(['vite'], { ...config, Dockerfile: '# sh scripts/maps.sh' })).toEqual([
-      'check maps-upload',
-    ]);
+    for (const line of [
+      '# sh scripts/maps.sh',
+      'RUN echo scripts/maps.sh',
+      'COPY scripts/maps.sh .',
+    ]) {
+      expect(check(['vite'], { ...config, Dockerfile: line })).toEqual(['check maps-upload']);
+    }
+  });
+
+  it('finds an upload put together from two files', () => {
+    const build = {
+      'vite.config.ts': VITE,
+      'postbuild.sh': DELETE,
+      'scripts/build.mjs': "const CLI = 'node_modules/@argos/browser/dist/cli/sourcemaps.js';",
+      'scripts/lib/args.mjs': "export const args = () => ['upload', '--release', release];",
+    };
+    expect(check(['vite'], build)).toEqual(['ok maps-upload']);
+  });
+
+  it('follows a script that a Dockerfile copies under another name', () => {
+    const build = { 'vite.config.ts': VITE, 'scripts/up.sh': UPLOAD + DELETE };
+    const Dockerfile = 'COPY scripts/up.sh /entry.sh\nCMD ["/entry.sh"]';
+    expect(check(['vite'], { ...build, Dockerfile })).toEqual(['ok maps-upload']);
+  });
+
+  it('does not take a message that names the command for an upload', () => {
+    const script =
+      "console.log('[argos-sourcemaps] no maps');\nspawnSync('npx', ['argos-sourcemaps', '--version']);\n";
+    const build = { 'vite.config.ts': VITE, 'postbuild.sh': DELETE, 'scripts/build.mjs': script };
+    expect(check(['vite'], build)).toEqual(['check maps-upload']);
+    const real = script.replace("'--version'", "'upload', dist");
+    expect(check(['vite'], { ...build, 'scripts/build.mjs': real })).toEqual(['ok maps-upload']);
   });
 
   it.each([

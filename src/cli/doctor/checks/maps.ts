@@ -1,4 +1,4 @@
-import { configured, factsOf, isCode } from '../facts.js';
+import { configured, factsOf, isCode, releaseOf, type Facts } from '../facts.js';
 import { at, ok, type Context, type Finding } from '../finding.js';
 import type { App } from '../repo.js';
 import { quoted, type Source } from '../source.js';
@@ -13,7 +13,21 @@ const BUILDS =
 const SETTING =
   /(?:\b(?:sourcemap|productionBrowserSourceMaps|devtool)\b\s*[:=](?!=)|--sourcemap\b[= ]?)\s*([^,;\n]*)|[{,]\s*sourcemap\s*(?=[,}])/g;
 const UPLOAD =
-  /argos-sourcemaps|@argos\/browser\/dist\/cli\/sourcemaps|sentry-cli\b[^\n]*\bsourcemaps|\bsentry(?:Vite|Webpack|Rollup|Esbuild)Plugin\b|\bwithSentryConfig\b/g;
+  /(?:argos-sourcemaps|@argos\/browser\/dist\/cli\/sourcemaps)(?:\.js)?[\s'"`,[\]\\]*\bupload\b|sentry-cli\b[^\n]*\bsourcemaps|\bsentry(?:Vite|Webpack|Rollup|Esbuild)Plugin\b|\bwithSentryConfig\b/g;
+/** The command by name, with its `upload` out of sight or missing. */
+const NAMED = /argos-sourcemaps|@argos\/browser\/dist\/cli\/sourcemaps/g;
+/** The text names a file without running it: an echo, or a COPY that keeps its name. */
+function isShown({ text }: Source, index: number): boolean {
+  const end = text.indexOf('\n', index);
+  const before = text.slice(text.lastIndexOf('\n', index) + 1, index);
+  const rest = text.slice(index, end < 0 ? undefined : end).trim();
+  if (/^\s*(?:COPY|ADD)\s/.test(before)) {
+    const [file, to = '.'] = rest.split(/\s+/);
+    return /[./]$/.test(to) || to.split('/').at(-1) === file.split('/').at(-1);
+  }
+  return /(?:^|[;&|"'`(])\s*(?:RUN\s+)?(?:echo|printf|cat|ls|chmod)\s[^;&|]*$/.test(before);
+}
+
 /** `find dist -name '*.map' -delete`, `rm dist/*.map` or rimraf; a script does it in two places. */
 const REMOVES =
   /\.map\b.{0,300}-delete|\b(?:rm|rimraf)\b.{0,300}\.map\b|filesToDeleteAfterUpload|deleteSourcemapsAfterUpload/;
@@ -113,8 +127,52 @@ function isRun(app: App, file: Source, offset: number, seen = new Set<string>())
   const suffix = scripts ? '(?![\\w:.-]|"\\s*:)' : '(?:\\.\\w+)?(?![\\w-])';
   const word = new RegExp(`(?<![\\w.-])(?:${spelled})${suffix}`, 'g');
   return configured(app.build, word).some(
-    ({ source, match }) => (source !== file || scripts) && isRun(app, source, match.index, seen),
+    ({ source, match }) =>
+      (source !== file || scripts) &&
+      !isShown(source, match.index) &&
+      isRun(app, source, match.index, seen),
   );
+}
+
+/** Maps uploaded as other@1 serve no error of web@1. Only names written in both places compare. */
+function releaseName(app: App, facts: Facts, uploads: ReturnType<typeof configured>): Finding[] {
+  const nameOf = (text: string | undefined): string | undefined =>
+    /^['"`]([\w./-]+@)/.exec(text ?? '')?.[1];
+  const calls = [...facts.init, ...facts.sentryBrowser, ...facts.sentryServer];
+  const names = new Set(calls.map((call) => nameOf(releaseOf(app, call))));
+  names.delete(undefined);
+  if (names.size === 0) return [];
+  const wrong = uploads.flatMap(({ source, match, where }) => {
+    const after = source.text.slice(match.index, match.index + 400);
+    const name = /--release\b['"`,=\s\\]*([\w./-]+@)?/.exec(after);
+    return name === null ? [] : [{ name: nameOf(`'${name.at(1) ?? ''}`), where }];
+  });
+  // Another app can upload next to this one: one that matches, or cannot be read, is enough.
+  const [first] = wrong;
+  if (wrong.length === 0 || wrong.some(({ name }) => name === undefined || names.has(name))) {
+    return [];
+  }
+  return [
+    {
+      id: 'maps-release',
+      level: 'check',
+      title: 'Upload the source maps under the release that init() gives',
+      why: `The upload says ${String(first.name)} and the app says ${[...names].join(', ')}: maps of another release are never used.`,
+      where: [...wrong.map((upload) => upload.where), ...calls.map(at)],
+      readme: 'source-maps',
+    },
+  ];
+}
+
+/** Written as one command, or put together from its name and an 'upload' somewhere else. */
+function uploadsIn(app: App): ReturnType<typeof configured> {
+  const whole = configured(app.build, UPLOAD);
+  const apart = app.build.some((file) => isCode(file) && /(['"`])upload\1/.test(file.bare));
+  if (whole.length > 0 || !apart) return whole;
+  return configured(app.build, NAMED).filter(({ source, match }) => {
+    const line = source.text.slice(source.text.lastIndexOf('\n', match.index) + 1, match.index);
+    return isCode(source) && !/\bconsole\.|\[$/.test(line);
+  });
 }
 
 export function mapChecks({ app }: Context): Finding[] {
@@ -130,7 +188,7 @@ export function mapChecks({ app }: Context): Finding[] {
   }
 
   const { how, where } = emits(app);
-  const found = configured(app.build, UPLOAD);
+  const found = uploadsIn(app);
   const uploads = found.filter((upload) => isOurs(app, upload));
   // Without a build in sight, or with one we half understand, it is a question and not a fault.
   const level = builds ? 'todo' : 'check';
@@ -151,7 +209,17 @@ export function mapChecks({ app }: Context): Finding[] {
       readme: 'source-maps',
     });
   }
-  if (uploads.length === 0) {
+  const named = found.length === 0 ? configured(app.build, NAMED) : [];
+  if (named.length > 0) {
+    findings.push({
+      id: 'maps-upload',
+      level: 'check',
+      title: 'Make sure the source maps are uploaded',
+      why: 'argos-sourcemaps is named here, and its upload command is not in sight.',
+      where: named.map((entry) => entry.where),
+      readme: 'source-maps',
+    });
+  } else if (uploads.length === 0) {
     findings.push({
       id: 'maps-upload',
       level: found.length === 0 ? level : 'check',
@@ -165,6 +233,7 @@ export function mapChecks({ app }: Context): Finding[] {
       readme: 'source-maps',
     });
   }
+  findings.push(...releaseName(app, facts, uploads));
   if (how === 'no' || how === 'unsure') return findings;
   const run = uploads.find(({ source, match }) => isRun(app, source, match.index));
   if (run !== undefined) {
@@ -200,7 +269,7 @@ export function mapChecks({ app }: Context): Finding[] {
 function serverMaps(app: App, where: string[]): Finding[] {
   const compiled = /"(?:build|compile)"\s*:\s*"[^"]*\b(?:tsc|tsup|esbuild|swc|rollup|ncc)\b/;
   const pkg = app.build.find((f) => compiled.test(f.text));
-  if (pkg === undefined || configured(app.build, UPLOAD).length > 0) return [];
+  if (pkg === undefined || uploadsIn(app).length > 0) return [];
   return [
     {
       id: 'maps-server',

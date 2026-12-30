@@ -2,28 +2,41 @@ import {
   calls,
   configured,
   factsOf,
-  idle,
   importsFrom,
   nextFolders,
+  releaseOf,
   stateOf,
   uses,
   type Facts,
   type State,
 } from '../facts.js';
-import { at, ok, type Context, type Finding } from '../finding.js';
+import { idle, notFoundUses } from '../reach.js';
+import { UNSEEN, at, ok, type Context, type Finding } from '../finding.js';
 import { SDK, type App } from '../repo.js';
 import { appears, lineOf, mentions, quoted, type Options } from '../source.js';
 
 type Missing = Omit<Finding, 'level'> & { level?: Finding['level'] };
 
-/** ok when on, the finding when off; what cannot be told is collected for one single check. */
-function judge(state: State, title: string, missing: Missing, unknown: string[]): Finding[] {
+interface Doubt {
+  calls: Options[];
+  why?: string;
+}
+
+/** ok when on, the finding when off; a doubt has an id of its own, so a no to it hides no more. */
+function judge(state: State, title: string, missing: Missing, doubt: Doubt): Finding[] {
   if (state === 'on') return [ok(missing.id, title)];
-  if (state === 'unknown') {
-    unknown.push(title);
-    return [];
-  }
-  return [{ level: 'todo', ...missing }];
+  if (state === 'off') return [{ level: 'todo', ...missing }];
+  return [
+    {
+      id: `${missing.id}${UNSEEN}`,
+      level: 'check',
+      title: `Confirm by hand: ${title}`,
+      why:
+        doubt.why ??
+        'It comes from a variable, a spread or another module, which this command does not follow.',
+      where: doubt.calls.map(at),
+    },
+  ];
 }
 
 /** The first that settles it: one yes is enough, and a doubt weighs more than a no. */
@@ -48,27 +61,22 @@ function notFoundPage(app: App, next: boolean): string {
 }
 
 /** Every call must set it: Sentry and the SDK each send their own. */
-function everywhere(calls: Options[], key: string): { state: State; lacking: Options[] } {
+function everywhere(
+  calls: Options[],
+  key: string,
+): { state: State; lacking: Options[]; unseen: Options[] } {
   const lacking = calls.filter((call) => stateOf([call], key) === 'off');
-  if (lacking.length > 0) return { state: 'off', lacking };
-  return { state: calls.some((c) => stateOf([c], key) === 'unknown') ? 'unknown' : 'on', lacking };
-}
-
-/** The text of a release, following a constant to where the app writes it; none if it is lost. */
-function textOf(app: App, { keys, source }: Options): string | undefined {
-  const value = keys.get('release')?.replace(/!$|\s+as\s+\w+$/, '');
-  if (value === undefined || !/^[\w$]+$/.test(value)) return value;
-  const constant = new RegExp(`\\bconst\\s+${quoted(value)}\\s*(?::[^=]*)?=\\s*([^;\\n]+)`);
-  for (const file of [source, ...app.sources]) {
-    const found = file.text.includes(value) ? constant.exec(file.bare)?.[1] : undefined;
-    if (found !== undefined) return found.trim().replace(/!$|\s+as\s+\w+$/, '');
-  }
-  return undefined;
+  const unseen = calls.filter((call) => stateOf([call], key) === 'unknown');
+  return {
+    state: lacking.length > 0 ? 'off' : unseen.length > 0 ? 'unknown' : 'on',
+    lacking,
+    unseen,
+  };
 }
 
 /** The page sends its events with one init and its errors with another. */
 function sameRelease(app: App, calls: Options[]): Finding[] {
-  const texts = calls.map((call) => textOf(app, call)).filter((text) => text !== undefined);
+  const texts = calls.map((call) => releaseOf(app, call)).filter((text) => text !== undefined);
   const different = new Set(texts.map((text) => text.replace(/['"`]/g, '"')));
   if (different.size < 2) return [];
   const written = texts.every((text) => /^(['"`])[^$]*\1$/.test(text));
@@ -84,17 +92,21 @@ function sameRelease(app: App, calls: Options[]): Finding[] {
   ];
 }
 
+/** What comes before the body of an arrow, a function or a method. */
+const HEAD =
+  /^(?:async\s*)?(?:function\s*[\w$]*\s*)?(?:\([^()]*\)|[\w$]+)\s*(?::[^={]*)?(?:=>|(?=\{))/;
+const CALL = /(?<!\b(?:if|for|while|switch|catch|return)\s*)(?<!=>\s*)(?<=[\w$)\]!>]\s*|\?\.\s*)\(/;
+
 /** An error keeps its visit only when argosBeforeSend runs on it. */
 function hooked(app: App, call: Options): State {
   const value = call.keys.get('beforeSend');
   if (value === undefined) return call.open ? 'unknown' : 'off';
   const local = importsFrom(app, SDK).map((entry) => entry.names.get('argosBeforeSend'));
-  if (['argosBeforeSend', ...local].some((name) => name && value.includes(name))) return 'on';
-  // A hook written here that calls nothing cannot be calling ours.
-  return /=>|function/.test(value) &&
-    !/[\w$]\s*\(/.test(value.replace(/^\S*function\s*\w*\s*\(/, ''))
-    ? 'off'
-    : 'unknown';
+  const ours = ['argosBeforeSend', ...local].filter((name) => name !== undefined).map(quoted);
+  if (new RegExp(`(?<![\\w$])(?:${ours.join('|')})(?![\\w$])`).test(value)) return 'on';
+  // Only a function written here that calls nothing at all is sure not to call ours.
+  const body = value.replace(HEAD, '');
+  return body !== value && !CALL.test(body) ? 'off' : 'unknown';
 }
 
 interface Running {
@@ -107,7 +119,7 @@ interface Running {
 
 /** ok unless every call sits where nothing in the repo reaches it. */
 function running(app: App, calls: Options[], { id, title, doubt, why, readme }: Running): Finding {
-  const reasons = calls.map((call) => idle(app, call));
+  const reasons = calls.map(({ source, offset }) => idle(app, source, offset));
   if (reasons.includes(undefined)) return ok(id, title);
   return {
     id,
@@ -119,7 +131,41 @@ function running(app: App, calls: Options[], { id, title, doubt, why, readme }: 
   };
 }
 
-function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
+function notFoundChecks(app: App, facts: Facts, init: Options[]): Finding[] {
+  const readme = 'outbound-links-file-downloads-and-404s';
+  const state = uses(app, SDK, 'notFound');
+  const used = state === 'on' ? notFoundUses(app) : [];
+  const reasons = used.map(({ source, offset }) => idle(app, source, offset));
+  if (state === 'on' && !reasons.includes(undefined)) {
+    return [
+      {
+        id: 'not-found',
+        level: 'check',
+        title: 'Make sure notFound() runs when an address does not exist',
+        why: `As far as this command can see, ${reasons[0] ?? 'it is imported or passed on, and nothing here calls it'}.`,
+        where: [...new Set(used.map(({ source }) => source.path))],
+        readme,
+      },
+    ];
+  }
+  return judge(
+    state,
+    state === 'on'
+      ? 'notFound() is called; whether every unknown address gets there is not checked'
+      : 'the 404 page calls notFound()',
+    {
+      id: 'not-found',
+      title: 'Call notFound() from the 404 page',
+      why: 'It shows which addresses people look for and do not find, and who links to them.',
+      where: [notFoundPage(app, facts.next)],
+      fix: 'notFound() when the page mounts; notFound(path), with the address asked for, when the route redirects',
+      readme,
+    },
+    { calls: init },
+  );
+}
+
+function browser(app: App, facts: Facts): Finding[] {
   const { init, sentryBrowser: sentry } = facts;
   const where = init.map(at);
   const errors = sentry.map(at);
@@ -169,7 +215,7 @@ function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
         fix: 'autoPageviews: true in init()',
         readme: 'automatic-pageviews',
       },
-      unknown,
+      { calls: init },
     ),
   );
   if (traced !== 'off' || !socket) {
@@ -188,26 +234,11 @@ function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
           fix: "instrumentFetch(), or instrumentFetch({ origins: ['https://api.example.com'] }) for an API on another host, whose CORS must allow traceparent and baggage",
           readme: 'instrumentfetch-options',
         },
-        unknown,
+        { calls: init },
       ),
     );
   }
-  if (facts.router) {
-    findings.push(
-      ...judge(
-        uses(app, SDK, 'notFound'),
-        'the 404 page reports itself',
-        {
-          id: 'not-found',
-          title: 'Call notFound() from the 404 page',
-          why: 'It shows which addresses people look for and do not find, and who links to them.',
-          where: [notFoundPage(app, facts.next)],
-          readme: 'outbound-links-file-downloads-and-404s',
-        },
-        unknown,
-      ),
-    );
-  }
+  if (facts.router) findings.push(...notFoundChecks(app, facts, init));
   if (sentry.length === 0) {
     findings.push({
       id: 'browser-errors',
@@ -241,7 +272,12 @@ function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
         fix: 'beforeSend: argosBeforeSend, or call argosBeforeSend(event) at the end of your own hook',
         readme: recipe,
       },
-      unknown,
+      {
+        calls: sentry,
+        ...(!app.sources.some((file) => file.bare.includes('argosBeforeSend')) && {
+          why: 'No file here names argosBeforeSend: only another package could be calling it.',
+        }),
+      },
     ),
   );
   return findings;
@@ -249,9 +285,8 @@ function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
 
 export function wiringChecks({ app }: Context): Finding[] {
   const facts = factsOf(app);
-  const unknown: string[] = [];
   const findings: Finding[] = [];
-  if (facts.web && SDK in app.deps) findings.push(...browser(app, facts, unknown));
+  if (facts.web && SDK in app.deps) findings.push(...browser(app, facts));
 
   const all = [
     ...facts.init,
@@ -287,7 +322,12 @@ export function wiringChecks({ app }: Context): Finding[] {
           fix: 'release: "<app>@<version or commit>", from the variable the build already has',
           readme: 'quick-start',
         },
-        unknown,
+        named.unseen.length > 0
+          ? { calls: named.unseen }
+          : {
+              calls: named.lacking,
+              why: 'The bundler plugin of Sentry may write it into the bundle.',
+            },
       ),
     );
     const placed = everywhere(all, 'environment');
@@ -302,18 +342,9 @@ export function wiringChecks({ app }: Context): Finding[] {
           where: placed.lacking.map(at),
           readme: 'init-options',
         },
-        unknown,
+        { calls: placed.unseen },
       ),
     );
-  }
-  if (unknown.length > 0) {
-    findings.push({
-      id: 'options-elsewhere',
-      level: 'check',
-      title: `Confirm by hand: ${unknown.join('; ')}`,
-      why: 'They come from a variable, a spread or another module, which this command does not follow.',
-      where: all.map(at),
-    });
   }
   return findings;
 }
