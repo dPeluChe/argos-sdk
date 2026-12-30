@@ -11,12 +11,23 @@ export function idOf(option: string): string {
   return option.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 }
 
+const ATTRIBUTE = /(?<!\[)data-argos-event\]?\s*=/;
+const KEY = /(['"`])(?:\[attr\.)?data-argos-event\]?\1|\[(['"`])argosEvent\2\]/;
+/** JSX after other JSX on one line: an apostrophe in its text can look like the start of a string. */
+const TAG = /(?:<\w.*>|\w'\w).*<\w[^<]*data-argos-event\s*=/;
+const HTML =
+  /\bhtml\s*`|\btemplate\s*:|(?:[Ii]nner|outer)HTML\b|\b__html\b|\binsertAdjacentHTML\b|\bdocument\.write|\bcreateContextualFragment\b|\.(?:html|append|prepend|before|after|replaceWith|send)\s*\(|\$\(/;
+
 /** autoClicks reports only marked elements: with none, it is on and says nothing. */
 function unmarked(app: App, init: Options[]): Finding[] {
-  // As an attribute or a quoted key: a help text that names it marks nothing.
-  const written =
-    /(?<!\[)data-argos-event\]?\s*=|(['"`])(?:\[attr\.)?data-argos-event\]?\1|\bargosEvent\b/;
-  const marked = app.sources.some((source) => written.test(source.bare));
+  const marked = app.sources.some(({ path, masked, bare }) => {
+    if (/\bargosEvent\b/.test(masked) || KEY.test(bare)) return true;
+    // Inside a string it marks something only where strings become HTML: else it is a help text.
+    const html = /\.(?:vue|svelte|astro|html)$/.test(path) || HTML.test(masked);
+    if (ATTRIBUTE.test(html ? bare : masked)) return true;
+    const lines = bare.split('\n').filter((line) => line.includes('data-argos-event'));
+    return lines.some((line) => TAG.test(line));
+  });
   if (marked) return [];
   return [
     {

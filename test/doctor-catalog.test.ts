@@ -74,7 +74,14 @@ describe('optionChecks', () => {
     expect(told('b.tsx', '<button data-argos-event="buy">Buy</button>')).toBe(false);
     expect(told('b.ts', "el.setAttribute('data-argos-event', 'buy');")).toBe(false);
     expect(told('b.vue', '<template><a data-argos-event="buy" /></template>')).toBe(false);
-    expect(told('b.ts', 'const t = `<a data-argos-event="buy">`;')).toBe(false);
+    expect(told('b.ts', 'const t = html`<a data-argos-event="buy">`;')).toBe(false);
+    expect(told('b.ts', 'el.innerHTML = \'<a data-argos-event="buy">\';')).toBe(false);
+    expect(told('b.ts', "el.dataset['argosEvent'] = 'buy';")).toBe(false);
+    expect(told('b.tsx', 'return <p>Don\'t, <a data-argos-event="buy">buy</a></p>;')).toBe(false);
+    expect(told('b.tsx', '  Don\'t wait, <a data-argos-event="buy">buy</a>')).toBe(false);
+    expect(told('b.tsx', 'x({ __html: \'<a data-argos-event="buy">\' });')).toBe(false);
+    expect(told('b.ts', 'const help = [\n  \'<a data-argos-event="buy">\',\n];')).toBe(true);
+    expect(told('b.ts', 'const help = `Use \\`data-argos-event="name"\\``;')).toBe(true);
     expect(told('b.ts', "const host = { '[attr.data-argos-event]': 'name' };")).toBe(false);
     expect(told('b.tsx', '<p>Don\'t wait, <a data-argos-event="buy">buy</a></p>')).toBe(false);
     expect(told('b.ts', "const help = 'Mark it with data-argos-event';")).toBe(true);
