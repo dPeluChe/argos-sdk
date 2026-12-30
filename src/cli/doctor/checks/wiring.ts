@@ -92,6 +92,11 @@ function sameRelease(app: App, calls: Options[]): Finding[] {
   ];
 }
 
+/** What comes before the body of an arrow, a function or a method. */
+const HEAD =
+  /^(?:async\s*)?(?:function\s*[\w$]*\s*)?(?:\([^()]*\)|[\w$]+)\s*(?::[^={]*)?(?:=>|(?=\{))/;
+const CALL = /(?<!\b(?:if|for|while|switch|catch|return)\s*)(?<!=>\s*)(?<=[\w$)\]!>]\s*|\?\.\s*)\(/;
+
 /** An error keeps its visit only when argosBeforeSend runs on it. */
 function hooked(app: App, call: Options): State {
   const value = call.keys.get('beforeSend');
@@ -99,16 +104,9 @@ function hooked(app: App, call: Options): State {
   const local = importsFrom(app, SDK).map((entry) => entry.names.get('argosBeforeSend'));
   const ours = ['argosBeforeSend', ...local].filter((name) => name !== undefined).map(quoted);
   if (new RegExp(`(?<![\\w$])(?:${ours.join('|')})(?![\\w$])`).test(value)) return 'on';
-  // Only a hook written here, that calls nothing the file brings in, is sure not to call ours.
-  const written = /^\(|=>|\bfunction\b/.test(value);
-  const called = value.matchAll(/(?<![\w$.])([\w$]+)(?:\s*\??\.\s*[\w$]+)*\s*(?:\?\.\s*)?\(/g);
-  const outside = [...called].some(([, name]) => {
-    const word = `(?<![\\w$])${quoted(name)}(?![\\w$])`;
-    return new RegExp(
-      `\\bimport\\b[^;'"]*${word}[^;'"]*\\bfrom\\b|\\b(?:const|let|var|function)\\s+(?:[{[][^}\\]]*)?${word}`,
-    ).test(call.source.bare);
-  });
-  return written && !outside ? 'off' : 'unknown';
+  // Only a function written here that calls nothing at all is sure not to call ours.
+  const body = value.replace(HEAD, '');
+  return body !== value && !CALL.test(body) ? 'off' : 'unknown';
 }
 
 interface Running {

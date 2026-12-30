@@ -233,29 +233,38 @@ instrumentFetch();`;
     expect(await differs("'web@2'")).toBe(true);
   });
 
-  it('wants argosBeforeSend when no file of the repo names it', async () => {
-    const own = WIRED.replace('argosBeforeSend, ', '').replace(
-      'beforeSend: argosBeforeSend',
-      'beforeSend(event) { scrub(event); return event; }',
-    );
-    await put({ 'package.json': web(), 'src/argos.ts': own });
+  const hooked = (hook: string): string =>
+    WIRED.replace('argosBeforeSend, ', '').replace('beforeSend: argosBeforeSend', hook);
+
+  it.each([
+    'beforeSend(event) { return event; }',
+    'beforeSend: (event) => event',
+    'beforeSend: async ({ user, ...event }) => ({ ...event, tag })',
+    'beforeSend: function (event) { if (event.user) { delete event.user; } return (event); }',
+    'beforeSend: (event: Event): Event | null => (event.type ? null : event)',
+  ])('wants argosBeforeSend in %s', async (hook) => {
+    await put({ 'package.json': web(), 'src/argos.ts': hooked(hook) });
     expect(await ids('todo')).toEqual(['errors-visit']);
-    const hook = own.replace(/beforeSend\(event\).*\}/, 'beforeSend: hook });');
-    for (const code of [
-      `import { scrub } from '@acme/telemetry';\n${own}`,
-      `import { hook } from './hook';\n${hook}`,
-      `const { hook } = require('@acme/telemetry');\n${hook}`,
-      `import { scrub } from '@acme/telemetry';\nconst hook = (event) => scrub(event);\n${hook}`,
-    ]) {
-      await put({ 'src/argos.ts': code });
-      expect(await ids('todo')).toEqual([]);
-      expect(await ids('check')).toEqual(['errors-visit-unseen']);
-    }
-    await put({
-      'src/argos.ts': `import { scrub } from './scrub';\n${own}`,
-      'src/scrub.ts':
-        "import { argosBeforeSend as b } from '@argos/browser';\nexport const scrub = (e) => b(e);",
-    });
+  });
+
+  it.each([
+    'beforeSend: hook',
+    'beforeSend',
+    'beforeSend: telemetry.hook',
+    'beforeSend: (event) => scrub(event)',
+    'beforeSend(event) { return scrub<Event>(event); }',
+    'beforeSend: (event) => scrub!(event)',
+    'beforeSend: (event) => (scrub as any)(event)',
+    'beforeSend: (event) => this.hook(event)',
+    'beforeSend: (event) => hook?.(event) ?? event',
+    'beforeSend: (event) => new Cleaner().run(event)',
+    'beforeSend: (event) => [scrub, strip].reduce((e, f) => f(e), event)',
+    "beforeSend: (event) => import('@acme/telemetry').then((m) => m.hook(event))",
+    'beforeSend: prod ? scrub : (event) => event',
+    'beforeSend: (prod ? scrub : undefined)',
+  ])('cannot tell what %s calls', async (hook) => {
+    await put({ 'package.json': web(), 'src/argos.ts': hooked(hook) });
+    expect(await ids('todo')).toEqual([]);
     expect(await ids('check')).toEqual(['errors-visit-unseen']);
   });
 
