@@ -145,6 +145,12 @@ export const CHANGES: Record<string, Change[]> = {
   '0.19.0': [
     { half: 'browser', text: 'argos doctor, and .argos.json for what a repo decides not to use.' },
   ],
+  '0.19.1': [
+    {
+      half: 'browser',
+      text: 'argos doctor tells code that never runs, and a map upload with no release, from a good install: run it again.',
+    },
+  ],
 };
 
 export const RULES: Change[] = [
