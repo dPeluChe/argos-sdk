@@ -25,7 +25,7 @@ beforeEach(async () => {
   // Source maps have their own test file.
   await put({
     'vite.config.ts': "export default { build: { sourcemap: 'hidden' } };",
-    'scripts/maps.sh': "argos-sourcemaps upload dist\nfind dist -name '*.map' -delete\n",
+    'scripts/deploy.sh': "argos-sourcemaps upload dist\nfind dist -name '*.map' -delete\n",
   });
 });
 
@@ -230,8 +230,53 @@ describe('argos doctor', () => {
     });
     const { apps } = await report();
     expect(apps[0].findings.find((f) => f.id === 'not-found')?.where).toEqual(['src/routes.tsx:2']);
-    await put({ 'src/routes.tsx': `import { notFound } from '@argos/browser';\n${routes}` });
+    await put({
+      'src/routes.tsx': `import { notFound } from '@argos/browser';\nnotFound();\n${routes}`,
+    });
     expect(await ids('todo')).toEqual([]);
+  });
+
+  it('does not take an import for a call', async () => {
+    await put({
+      'package.json': web({ 'react-router-dom': '7', next: '16' }),
+      'src/argos.ts': WIRED.replace('instrumentFetch();', ''),
+      'src/lost.tsx':
+        "import { notFound, instrumentFetch } from '@argos/browser';\n// notFound();\nexport const Lost = 1;",
+    });
+    expect(await ids('todo')).toEqual(expect.arrayContaining(['not-found', 'trace-fetch']));
+  });
+
+  it.each([
+    ['nothing calls', '', true],
+    ['nothing calls, only imports', "import { start } from './argos';", true],
+    ['another file calls', "import { start } from './argos';\nstart();", false],
+    ['another file calls by another name', "import { start as go } from './argos';\ngo();", false],
+  ])('looks at init() inside a function that %s', async (_, main, asks) => {
+    const inside = WIRED.replace('\ninit(', '\nexport function start() {\ninit(');
+    await put({ 'package.json': web(), 'src/argos.ts': `${inside}\n}`, 'src/main.ts': main });
+    expect((await ids('check')).includes('browser-init')).toBe(asks);
+  });
+
+  it('wants one release for the visits and for the errors', async () => {
+    const releases = (events: string, errors: string): string =>
+      WIRED.replace(/\ninit\(\{ dsn, release/, `\ninit({ dsn, release: ${events}`).replace(
+        'Sentry.init({ dsn, release',
+        `Sentry.init({ dsn, release: ${errors}`,
+      );
+    const level = async (code: string): Promise<string | undefined> => {
+      await put({ 'package.json': web(), 'src/argos.ts': code });
+      return (await report()).apps[0].findings.find((f) => f.id === 'release-differs')?.level;
+    };
+    expect(await level(releases("'web@1'", "'web@2'"))).toBe('todo');
+    expect(await level(releases('A', 'B'))).toBe('check');
+    expect(await level(releases("'web@1'", '"web@1"'))).toBeUndefined();
+    expect(await level(`const R = 'web@1';\n${releases('R', "'web@1'")}`)).toBeUndefined();
+  });
+
+  it('does not ask an app that only talks to Convex to mark its requests', async () => {
+    const bare = WIRED.replace('instrumentFetch();', '').replace(', instrumentFetch', '');
+    await put({ 'package.json': web({ convex: '1' }), 'src/argos.ts': bare });
+    expect(await ids('check')).toEqual([]);
   });
 
   it('puts the update first, with the command of the package manager in use', async () => {

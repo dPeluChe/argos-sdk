@@ -158,6 +158,7 @@ export interface Options {
   from: Import;
   source: Source;
   line: number;
+  offset: number;
 }
 
 export function lineOf(source: Source, offset: number): number {
@@ -201,6 +202,7 @@ function optionsAt(from: Import, open: number): Options {
     from,
     source,
     line: lineOf(source, open),
+    offset: open,
   };
   const passed = pieces(source.masked, open);
   if (passed === undefined) return { ...options, open: true };
@@ -337,10 +339,34 @@ export function callsOf(from: Import, name: string): Options[] {
     .map((match) => optionsAt(from, match.index + match[0].length - 1));
 }
 
-/** An imported function that appears again without being called: something else may call it. */
-export function handedOver(from: Import, name: string): boolean {
+/** An imported name that appears again after its import. */
+export function appears(from: Import, name: string): boolean {
   const local = from.names.get(name);
   if (local === undefined) return false;
   const pattern = new RegExp(`(?<![\\w$.])${quoted(local)}(?![\\w$])`, 'g');
   return [...from.source.masked.matchAll(pattern)].length > 1;
+}
+
+/** JSX text can look like a comment that hides the rest of its file: the plain text settles it. */
+export function mentions({ source, names, namespace }: Import, name: string): boolean {
+  const callee = [names.get(name) ?? name, ...(namespace ? [`${namespace}.${name}`] : [])];
+  const pattern = `^(?!\\s*(?://|/?\\*)).*(?<![.\\w$])(?:${callee.map(quoted).join('|')})\\s*\\(`;
+  return new RegExp(pattern, 'm').test(source.text);
+}
+
+/** The outermost function with a name that holds this offset, if any. */
+export function functionAround({ masked }: Source, offset: number): string | undefined {
+  const opened: number[] = [];
+  for (let i = 0; i < offset; i++) {
+    if (masked[i] === '{') opened.push(i);
+    else if (masked[i] === '}') opened.pop();
+  }
+  if (opened.length === 0) return undefined;
+  const before = masked.slice(Math.max(0, opened[0] - 300), opened[0]);
+  const named =
+    /(?<!\bdefault\s+(?:async\s+)?)\bfunction\s+([\w$]+)\s*\([^{}]*$/.exec(before) ??
+    /\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;]*)?=\s*(?:async\s*)?(?:\([^;{}]*|[\w$]+\s*)=>\s*$/.exec(
+      before,
+    );
+  return named?.[1];
 }

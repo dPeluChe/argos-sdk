@@ -1,5 +1,15 @@
 import { SDK, type App } from './repo.js';
-import { callsOf, lineOf, type Import, type Options, type Source } from './source.js';
+import {
+  appears,
+  callsOf,
+  functionAround,
+  lineOf,
+  mentions,
+  quoted,
+  type Import,
+  type Options,
+  type Source,
+} from './source.js';
 
 const WEB = /^(?:next|nuxt|vite|astro|react-dom|vue|svelte|@angular\/core|react-scripts|webpack)$/;
 const SERVER =
@@ -23,15 +33,38 @@ export function calls(app: App, module: string, name: string): Options[] {
   return importsFrom(app, module).flatMap((entry) => callsOf(entry, name));
 }
 
-/** Imported is used: linters drop the rest. Unknown when the module goes where we do not follow. */
+/** Imported and never named again is not used. Unknown when it goes where we do not follow. */
 export function uses(app: App, module: string, ...names: string[]): State {
   const from = importsFrom(app, module);
   const used = from.some(
     (entry) =>
-      !entry.opaque && names.some((n) => entry.names.has(n) || callsOf(entry, n).length > 0),
+      !entry.opaque && names.some((n) => appears(entry, n) || callsOf(entry, n).length > 0),
   );
   if (used) return 'on';
-  return from.some((entry) => entry.opaque) ? 'unknown' : 'off';
+  const hidden = from.some(
+    (entry) => entry.opaque || names.some((n) => entry.names.has(n) && mentions(entry, n)),
+  );
+  return hidden ? 'unknown' : 'off';
+}
+
+/** A framework calls what these files export. */
+const ENTRY = /(?:^|\/)(?:instrumentation|hooks\.|gatsby-|entry[.-])[^/]*$/;
+
+/** The function that holds this call when nothing in the app names it again. */
+export function neverCalled(app: App, call: Options): string | undefined {
+  if (ENTRY.test(call.source.path)) return undefined;
+  const name = functionAround(call.source, call.offset);
+  if (name === undefined) return undefined;
+  const word = new RegExp(`(?<![\\w$])${quoted(name)}(?![\\w$])`, 'g');
+  const clause = /\b(?:import|export)\s*(?:type\s*)?\{[^{}]*\}|\bimport\s+[\w$]+\s+from\b/g;
+  const named = app.sources.some((source) => {
+    if (!source.text.includes(name)) return false;
+    // Under another name it cannot be told apart, so it counts as called.
+    const plain = (text: string): string => (/\bas\b/.test(text) ? text : '');
+    const found = source.masked.replace(clause, plain).match(word)?.length ?? 0;
+    return found > (source === call.source ? 1 : 0);
+  });
+  return named ? undefined : name;
 }
 
 export interface Facts {

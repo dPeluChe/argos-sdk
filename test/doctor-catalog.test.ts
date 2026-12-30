@@ -1,12 +1,12 @@
 // @vitest-environment node
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CHANGES, OPTIONS } from '../src/cli/doctor/catalog.js';
 import { idOf, optionChecks } from '../src/cli/doctor/checks/options.js';
 import { newsFor, readDecisions, rulesFor, settle } from '../src/cli/doctor/decisions.js';
-import type { Finding } from '../src/cli/doctor/finding.js';
+import { IDS, type Finding } from '../src/cli/doctor/finding.js';
 import type { App } from '../src/cli/doctor/repo.js';
 import { importsOf, sourceOf } from '../src/cli/doctor/source.js';
 
@@ -73,13 +73,38 @@ describe('decisions', () => {
 
   it('sets aside what the repo said no to, with its reason', async () => {
     const decisions = await read(
-      '{ "reviewed": "0.17.1", "skip": { "a": "no files", "ok": "x" } }',
+      '{ "reviewed": "0.17.1", "skip": { "auto-downloads": "no files", "release": "x" } }',
     );
     expect(decisions.reviewed).toBe('0.17.1');
-    const all = [finding('a', 'optional'), finding('b', 'todo'), finding('ok', 'ok')];
+    const all = [
+      finding('auto-downloads', 'optional'),
+      finding('b', 'todo'),
+      finding('release', 'ok'),
+    ];
     const { left, skipped } = settle(all, decisions);
-    expect(left.map((f) => f.id)).toEqual(['b', 'ok']);
-    expect(skipped).toEqual([{ id: 'a', reason: 'no files' }]);
+    expect(left.map((f) => f.id)).toEqual(['b', 'release']);
+    expect(skipped).toEqual([{ id: 'auto-downloads', reason: 'no files' }]);
+  });
+
+  it('says when it skips an id that does not exist', async () => {
+    const { left } = settle(
+      [],
+      await read('{ "skip": { "auto-outbund": "x", "maps-build": "y" } }'),
+    );
+    expect(left).toMatchObject([{ id: 'argos-json', level: 'todo' }]);
+    expect(left[0].title).toContain('auto-outbund');
+    expect(left[0].title).not.toContain('maps-build');
+  });
+
+  it('knows every id the checks use', async () => {
+    const dir = join(import.meta.dirname, '../src/cli/doctor');
+    const files = (await readdir(dir, { recursive: true })).filter((name) => name.endsWith('.ts'));
+    const texts = await Promise.all(files.map((name) => readFile(join(dir, name), 'utf8')));
+    const used = texts.flatMap((text) =>
+      [...text.matchAll(/(?:\bid: |\bok\()'([\w-]+)'/g)].map((match) => match[1]),
+    );
+    expect(used.length).toBeGreaterThan(25);
+    expect(used.filter((id) => !IDS.has(id) && id !== 'options')).toEqual([]);
   });
 
   it.each(['null', '[]', '{ "skip": null, "reviewed": 3 }', undefined])(

@@ -1,6 +1,7 @@
 import { configured, factsOf, isCode } from '../facts.js';
 import { at, ok, type Context, type Finding } from '../finding.js';
 import type { App } from '../repo.js';
+import type { Source } from '../source.js';
 
 const BUNDLER =
   /^(?:next|nuxt|vite|astro|webpack|react-scripts|rollup|@rspack\/core|parcel|@sveltejs\/kit)$/;
@@ -85,6 +86,28 @@ function isOurs(app: App, { source, match }: ReturnType<typeof configured>[numbe
   return words.includes(app.home.split('/').at(-1) ?? app.home);
 }
 
+const LOOSE_SCRIPT = /\.sh$|(?:^|\/)scripts\/.*\.[cm]?[jt]s$/;
+/** What a person or a platform starts by its name. */
+const STARTED = /^(?:pre|post)?(?:build|deploy|release|publish|ship|ci)(?![a-z])/;
+
+/** A Dockerfile, a workflow or a config runs by itself; a script, when something that runs names it. */
+function isRun(app: App, file: Source, offset: number, seen = new Set<string>()): boolean {
+  const start = file.text.lastIndexOf('\n', offset) + 1;
+  const scripts = file.path.endsWith('package.json');
+  if (!scripts && !LOOSE_SCRIPT.test(file.path)) return true;
+  const keys = [...file.text.slice(start, offset).matchAll(/"([\w:.-]+)"\s*:/g)];
+  const step = scripts ? keys.at(-1)?.[1] : file.path.split('/').at(-1);
+  if (step === undefined || STARTED.test(step)) return true;
+  if (seen.has(step)) return false;
+  seen.add(step);
+  // npm runs premaps and postmaps around maps.
+  const name = scripts ? step.replace(/^(?:pre|post)/, '') : step;
+  const word = new RegExp(`(?<![\\w:.-])${name.replaceAll('.', '\\.')}(?![\\w:.-]|"\\s*:)`, 'g');
+  return configured(app.build, word).some(({ source, match }) =>
+    isRun(app, source, match.index, seen),
+  );
+}
+
 export function mapChecks({ app }: Context): Finding[] {
   const facts = factsOf(app);
   const bundled = Object.keys(app.deps).some((name) => BUNDLER.test(name));
@@ -134,15 +157,25 @@ export function mapChecks({ app }: Context): Finding[] {
     });
   }
   if (how === 'no' || how === 'unsure') return findings;
-  if (uploads.length > 0) {
-    findings.push(ok('maps-upload', `source maps are written and uploaded (${uploads[0].where})`));
+  const run = uploads.find(({ source, match }) => isRun(app, source, match.index));
+  if (run !== undefined) {
+    findings.push(ok('maps-upload', `source maps are written and uploaded (${run.where})`));
+  } else if (uploads.length > 0) {
+    findings.push({
+      id: 'maps-upload',
+      level: 'check',
+      title: 'Run the upload of the source maps in every deploy',
+      why: 'The script is there, and no Dockerfile, workflow or other script calls it.',
+      where: uploads.map((upload) => upload.where),
+      readme: 'source-maps',
+    });
   }
   if (!removes(app)) {
     findings.push({
       id: 'maps-public',
-      level: how === 'public' ? 'todo' : 'optional',
+      level: how === 'public' ? 'todo' : 'check',
       title: 'Delete the .map files once they are uploaded',
-      why: 'They hold your original source, and stay in the folder that is published.',
+      why: 'They hold your original source: whoever guesses their address can read it.',
       ...(where.length > 0 && { where }),
       fix: `find ${facts.next ? '.next' : 'dist'} -name '*.map' -delete, after the upload`,
       readme: 'source-maps',

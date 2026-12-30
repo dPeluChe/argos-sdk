@@ -17,6 +17,38 @@ export interface Finding {
   readme?: string;
 }
 
+/** Every id a check can use, so a typo in .argos.json is told and not ignored. */
+export const IDS = new Set([
+  'agent-flush',
+  'agent-runs',
+  'agent-tokens',
+  'argos-json',
+  'browser-errors',
+  'browser-init',
+  'environment',
+  'errors-visit',
+  'maps-build',
+  'maps-public',
+  'maps-server',
+  'maps-upload',
+  'not-found',
+  'options-elsewhere',
+  'pageviews',
+  'release',
+  'release-differs',
+  'requests',
+  'sdk-installed',
+  'sdk-source',
+  'sdk-version',
+  'server-errors',
+  'server-flush',
+  'server-logs',
+  'server-visit',
+  'token-in-code',
+  'trace-fetch',
+  'unread',
+]);
+
 export interface Context {
   app: App;
   /** The newest release of the SDK, undefined when it could not be read. */

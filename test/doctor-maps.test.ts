@@ -44,7 +44,7 @@ describe('source maps', () => {
   ] as [string, Record<string, string>, string[]][])(
     'knows that %s writes them',
     (_, build, deps) => {
-      const found = check(deps, { ...build, 'up.sh': UPLOAD });
+      const found = check(deps, { ...build, 'deploy.sh': UPLOAD });
       expect(found).toContain('ok maps-upload');
       expect(found.join()).not.toContain('maps-build');
     },
@@ -62,7 +62,7 @@ describe('source maps', () => {
       'withSentryConfig({}, { sourcemaps: { disable: true } })',
     ],
   ])('does not vouch for %s', (_, path, config) => {
-    const found = check(['vite'], { [path]: config, 'up.sh': UPLOAD });
+    const found = check(['vite'], { [path]: config, 'deploy.sh': UPLOAD });
     expect(found).toContain('check maps-build');
     expect(found).not.toContain('ok maps-upload');
   });
@@ -87,11 +87,33 @@ describe('source maps', () => {
     expect(performance.now() - start).toBeLessThan(5000);
   });
 
+  it('does not vouch for an upload that nothing runs', () => {
+    const config = { 'vite.config.ts': VITE, 'scripts/maps.sh': UPLOAD + DELETE };
+    expect(check(['vite'], config)).toEqual(['check maps-upload']);
+    for (const line of ['RUN sh scripts/maps.sh', '# scripts/maps.sh\nRUN sh ./scripts/maps.sh']) {
+      expect(check(['vite'], { ...config, Dockerfile: line })).toEqual(['ok maps-upload']);
+    }
+    expect(check(['vite'], { ...config, Dockerfile: '# sh scripts/maps.sh' })).toEqual([
+      'check maps-upload',
+    ]);
+  });
+
+  it.each([
+    ['nothing', 'vite build', 'check maps-upload'],
+    ['the build', 'vite build && npm run maps', 'ok maps-upload'],
+    ['a script that nothing runs', 'vite build", "all": "npm run maps', 'check maps-upload'],
+  ])('follows a script of package.json that %s calls', (_, script, expected) => {
+    const build = `${script}", "maps": "${UPLOAD.trim()}`;
+    expect(check(['vite'], { 'vite.config.ts': VITE }, undefined, { script: build })).toContain(
+      expected,
+    );
+  });
+
   it.each([
     'npx rimraf "dist/**/*.map"',
     'sentryVitePlugin({ sourcemaps: { filesToDeleteAfterUpload: g } })',
   ])('sees them deleted by %s', (line) => {
-    const build = { 'vite.config.ts': VITE, 'up.sh': `${UPLOAD}${line}` };
+    const build = { 'vite.config.ts': VITE, 'deploy.sh': `${UPLOAD}${line}` };
     expect(check(['vite'], build)).toEqual(['ok maps-upload']);
   });
 
@@ -140,7 +162,7 @@ describe('source maps', () => {
       {
         'vite.config.ts':
           "export default { build: { sourcemap: process.env.MAPS ? 'hidden' : false } };",
-        'scripts/up.sh': UPLOAD + DELETE,
+        'scripts/deploy.sh': UPLOAD + DELETE,
       },
     ],
     [
@@ -149,7 +171,7 @@ describe('source maps', () => {
       {
         'next.config.mjs':
           'export default { productionBrowserSourceMaps: Boolean(process.env.T) };',
-        'scripts/up.mjs':
+        'scripts/deploy.mjs':
           "run('npx', ['argos-sourcemaps', 'upload']);\nconst m = all.filter((f) => f.endsWith('.map'));\nfor (const f of m) rmSync(f);",
       },
     ],
@@ -177,11 +199,11 @@ describe('source maps', () => {
 
   it('asks to delete maps the page links to, and only suggests it for hidden ones', () => {
     const linked = 'export default { build: { sourcemap: true } };';
-    expect(check(['vite'], { 'vite.config.ts': linked, 'up.sh': UPLOAD })).toContain(
+    expect(check(['vite'], { 'vite.config.ts': linked, 'deploy.sh': UPLOAD })).toContain(
       'todo maps-public',
     );
-    expect(check(['vite'], { 'vite.config.ts': VITE, 'up.sh': UPLOAD })).toContain(
-      'optional maps-public',
+    expect(check(['vite'], { 'vite.config.ts': VITE, 'deploy.sh': UPLOAD })).toContain(
+      'check maps-public',
     );
   });
 

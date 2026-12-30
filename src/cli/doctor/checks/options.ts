@@ -3,6 +3,9 @@ import { calls, factsOf, stateOf } from '../facts.js';
 import { ok, type Context, type Finding } from '../finding.js';
 import { SDK } from '../repo.js';
 
+export const isOption = (id: string): boolean =>
+  Object.keys(OPTIONS).some((name) => idOf(name) === id);
+
 export function idOf(option: string): string {
   return option.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 }
