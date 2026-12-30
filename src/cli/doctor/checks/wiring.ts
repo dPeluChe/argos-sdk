@@ -1,0 +1,249 @@
+import {
+  calls,
+  configured,
+  factsOf,
+  importsFrom,
+  nextFolders,
+  stateOf,
+  uses,
+  type Facts,
+  type State,
+} from '../facts.js';
+import { at, ok, type Context, type Finding } from '../finding.js';
+import { SDK, type App } from '../repo.js';
+import { handedOver, lineOf, quoted, type Import, type Options } from '../source.js';
+
+type Missing = Omit<Finding, 'level'> & { level?: Finding['level'] };
+
+/** ok when on, the finding when off; what cannot be told is collected for one single check. */
+function judge(state: State, title: string, missing: Missing, unknown: string[]): Finding[] {
+  if (state === 'on') return [ok(missing.id, title)];
+  if (state === 'unknown') {
+    unknown.push(title);
+    return [];
+  }
+  return [{ level: 'todo', ...missing }];
+}
+
+/** The first that settles it: one yes is enough, and a doubt weighs more than a no. */
+const either = (...states: State[]): State =>
+  states.includes('on') ? 'on' : states.includes('unknown') ? 'unknown' : 'off';
+
+function notFoundPage(app: App, next: boolean): string {
+  const paths = app.sources.map((source) => source.path);
+  const page = paths.find((path) => /(?:^|\/)(?:not-?found|404)(?:page)?\.\w+$/i.test(path));
+  if (page !== undefined) return page;
+  if (next) {
+    const folder = nextFolders(app);
+    return folder.app === undefined && folder.pages !== undefined
+      ? `${folder.pages}pages/404.tsx (create it)`
+      : `${folder.home}app/not-found.tsx (create it)`;
+  }
+  for (const source of app.sources) {
+    const catchAll = /\bpath\s*[=:]\s*\{?\s*['"]\*['"]/.exec(source.text);
+    if (catchAll) return `${source.path}:${String(lineOf(source, catchAll.index))}`;
+  }
+  return "the component of the router's catch-all route (create it)";
+}
+
+/** Every call must set it: Sentry and the SDK each send their own. */
+function everywhere(calls: Options[], key: string): { state: State; lacking: Options[] } {
+  const lacking = calls.filter((call) => stateOf([call], key) === 'off');
+  if (lacking.length > 0) return { state: 'off', lacking };
+  return { state: calls.some((c) => stateOf([c], key) === 'unknown') ? 'unknown' : 'on', lacking };
+}
+
+/** An error keeps its visit only when argosBeforeSend runs on it. */
+function hooked(app: App, call: Options): State {
+  const value = call.keys.get('beforeSend');
+  if (value === undefined) return call.open ? 'unknown' : 'off';
+  const local = importsFrom(app, SDK).map((entry) => entry.names.get('argosBeforeSend'));
+  if (['argosBeforeSend', ...local].some((name) => name && value.includes(name))) return 'on';
+  // A hook written here that calls nothing cannot be calling ours.
+  return /=>|function/.test(value) &&
+    !/[\w$]\s*\(/.test(value.replace(/^\S*function\s*\w*\s*\(/, ''))
+    ? 'off'
+    : 'unknown';
+}
+
+/** JSX text can look like a comment that hides the rest of its file: the plain text settles it. */
+function mentionsInit({ source: { text }, names, namespace }: Import): boolean {
+  const callee = [names.get('init') ?? 'init', ...(namespace ? [`${namespace}.init`] : [])];
+  const pattern = `^(?!\\s*(?://|/?\\*)).*(?<![.\\w$])(?:${callee.map(quoted).join('|')})\\s*\\(`;
+  return new RegExp(pattern, 'm').test(text);
+}
+
+function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
+  const { init, sentryBrowser: sentry } = facts;
+  const where = init.map(at);
+  const errors = sentry.map(at);
+  const recipe = facts.next ? 'recipe-nextjs' : 'recipe-browser';
+  if (init.length === 0) {
+    const reached = importsFrom(app, SDK);
+    const elsewhere = app.imports.some((entry) => entry.module.startsWith(`${SDK}/`));
+    const hidden = reached.find(
+      (entry) => entry.opaque || handedOver(entry, 'init') || mentionsInit(entry),
+    );
+    // A server or an agent can depend on a web library and still have no page.
+    const doubt = hidden !== undefined || (reached.length === 0 && elsewhere && !facts.next);
+    return [
+      {
+        id: 'browser-init',
+        level: doubt ? 'check' : 'todo',
+        title: 'Call init() once when the page starts',
+        why: doubt
+          ? `No call to init() of ${SDK} is in sight. Fine if it runs through another module, or if this has no page.`
+          : `${SDK} is installed, and nothing calls its init() in the browser.`,
+        ...(hidden !== undefined && { where: [hidden.source.path] }),
+        readme: recipe,
+      },
+    ];
+  }
+  const findings = [ok('browser-init', `init() runs (${where.join(', ')})`)];
+  findings.push(
+    ...judge(
+      either(uses(app, SDK, 'pageview'), stateOf(init, 'autoPageviews')),
+      'pages are counted',
+      {
+        id: 'pageviews',
+        title: 'Turn on autoPageviews',
+        why: 'Without it Argos has no visits, pages, sources or bounce rate for this app.',
+        where,
+        fix: 'autoPageviews: true in init()',
+        readme: 'automatic-pageviews',
+      },
+      unknown,
+    ),
+    ...judge(
+      uses(app, SDK, 'instrumentFetch', 'traceHeaders'),
+      'requests carry the visit',
+      {
+        id: 'trace-fetch',
+        level: facts.next ? 'todo' : 'check',
+        title: facts.next
+          ? 'Call instrumentFetch() after init()'
+          : 'If this app calls a backend of yours, call instrumentFetch() after init()',
+        why: 'Without it an error of the backend cannot be tied to the visit that caused it.',
+        where,
+        fix: "instrumentFetch(), or instrumentFetch({ origins: ['https://api.example.com'] }) for an API on another host, whose CORS must allow traceparent and baggage",
+        readme: 'instrumentfetch-options',
+      },
+      unknown,
+    ),
+  );
+  if (facts.router) {
+    findings.push(
+      ...judge(
+        uses(app, SDK, 'notFound'),
+        'the 404 page reports itself',
+        {
+          id: 'not-found',
+          title: 'Call notFound() from the 404 page',
+          why: 'It shows which addresses people look for and do not find, and who links to them.',
+          where: [notFoundPage(app, facts.next)],
+          readme: 'outbound-links-file-downloads-and-404s',
+        },
+        unknown,
+      ),
+    );
+  }
+  if (sentry.length === 0) {
+    findings.push({
+      id: 'browser-errors',
+      level: facts.sentryHidden ? 'check' : 'todo',
+      title: 'Start Sentry in the browser with the Argos DSN',
+      why: 'This SDK does not capture errors: a Sentry SDK does. No Sentry.init is in sight.',
+      readme: recipe,
+    });
+    return findings;
+  }
+  findings.push(ok('browser-errors', `browser errors are captured (${errors.join(', ')})`));
+  const unhooked = sentry.filter((call) => hooked(app, call) === 'off');
+  const doubtful = sentry.some((call) => hooked(app, call) === 'unknown');
+  findings.push(
+    ...judge(
+      unhooked.length > 0 ? 'off' : doubtful ? 'unknown' : 'on',
+      'errors carry the visit',
+      {
+        id: 'errors-visit',
+        title: 'Pass argosBeforeSend to Sentry.init',
+        why: 'It ties each error to its visit and takes secrets out of its URLs.',
+        where: unhooked.map(at),
+        fix: 'beforeSend: argosBeforeSend, or call argosBeforeSend(event) at the end of your own hook',
+        readme: recipe,
+      },
+      unknown,
+    ),
+  );
+  return findings;
+}
+
+export function wiringChecks({ app }: Context): Finding[] {
+  const facts = factsOf(app);
+  const unknown: string[] = [];
+  const findings: Finding[] = [];
+  if (facts.web && SDK in app.deps) findings.push(...browser(app, facts, unknown));
+
+  const all = [
+    ...facts.init,
+    ...facts.sentryBrowser,
+    ...facts.sentryServer,
+    ...calls(app, `${SDK}/server`, 'initServer'),
+    ...calls(app, `${SDK}/agents`, 'initAgents'),
+  ];
+  const named = everywhere(all, 'release');
+  const injected = configured(app.build, /\bsentry(?:Vite|Webpack|Rollup|Esbuild)Plugin\b/g);
+  // Sentry for Node reads both from the environment by itself.
+  const fromEnv = (name: string, lacking: Options[]): State =>
+    lacking.length > 0 &&
+    lacking.every((call) => facts.sentryServer.includes(call)) &&
+    configured(app.build, new RegExp(`\\b${name}\\s*[=:]`, 'g')).length > 0
+      ? 'on'
+      : 'off';
+  if (all.length > 0) {
+    findings.push(
+      ...judge(
+        either(
+          fromEnv('SENTRY_RELEASE', named.lacking),
+          // Its bundler plugins write the release into the bundle.
+          injected.length > 0 && named.state === 'off' ? 'unknown' : named.state,
+        ),
+        'events name their release',
+        {
+          id: 'release',
+          title: 'Set release in every init of Argos and Sentry, the same value in all',
+          why: 'Source maps, regressions and "fixed in" all hang from it.',
+          where: named.lacking.map(at),
+          fix: 'release: "<app>@<version or commit>", from the variable the build already has',
+          readme: 'quick-start',
+        },
+        unknown,
+      ),
+    );
+    const placed = everywhere(all, 'environment');
+    findings.push(
+      ...judge(
+        either(fromEnv('SENTRY_ENVIRONMENT', placed.lacking), placed.state),
+        'events name their environment',
+        {
+          id: 'environment',
+          title: 'Set environment from configuration',
+          why: 'init() says production when nobody sets it, so local and test runs count as real.',
+          where: placed.lacking.map(at),
+          readme: 'init-options',
+        },
+        unknown,
+      ),
+    );
+  }
+  if (unknown.length > 0) {
+    findings.push({
+      id: 'options-elsewhere',
+      level: 'check',
+      title: `Confirm by hand: ${unknown.join('; ')}`,
+      why: 'They come from a variable, a spread or another module, which this command does not follow.',
+      where: all.map(at),
+    });
+  }
+  return findings;
+}
