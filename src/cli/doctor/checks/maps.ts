@@ -14,8 +14,6 @@ const SETTING =
   /(?:\b(?:sourcemap|productionBrowserSourceMaps|devtool)\b\s*[:=](?!=)|--sourcemap\b[= ]?)\s*([^,;\n]*)|[{,]\s*sourcemap\s*(?=[,}])/g;
 type Upload = ReturnType<typeof configured>[number];
 
-/** Its command in one piece, and not only its name. */
-const UPLOAD_COMMAND = /\bupload\b/;
 const UPLOAD =
   /(?:argos-sourcemaps|@argos\/browser\/dist\/cli\/sourcemaps)(?:\.js)?[\s'"`,[\]\\]*\bupload\b|sentry-cli\b[^\n]*\bsourcemaps|\bsentry(?:Vite|Webpack|Rollup|Esbuild)Plugin\b|\bwithSentryConfig\b/g;
 /** The command by name, with its `upload` out of sight or missing. */
@@ -148,19 +146,16 @@ function uploadedAs(app: App, { source, match }: Upload): string {
     text.slice(match.index, match.index + 400),
   )?.[1];
   if (given === undefined) {
-    const apart = !UPLOAD_COMMAND.test(match[0]);
-    const files = apart ? app.build : [source];
-    const elsewhere =
-      files.some((file) => /--release\b/.test(isCode(file) ? file.bare : file.text)) ||
-      configured(app.build, /\bARGOS_RELEASE\b/g).length > 0;
-    return elsewhere || !match[0].includes('argos') ? 'unread' : 'none';
+    // Whoever calls the script can pass it along.
+    const elsewhere = configured(app.build, /--release\b|\bARGOS_RELEASE\b/g).length > 0;
+    return elsewhere || !/argos-sourcemaps|@argos\//.test(match[0]) ? 'unread' : 'none';
   }
   const variable = /^\$?\{?([A-Za-z_]\w*)\}?$/.exec(given)?.[1];
-  const assigned =
-    variable === undefined
-      ? given
-      : new RegExp(`(?<![\\w$.-])${variable}\\s*[:=]\\s*(['"\`]?[\\w./-]+@)`).exec(text)?.[1];
-  return nameOf(assigned) ?? 'unread';
+  if (variable === undefined) return nameOf(given) ?? 'unread';
+  // Set twice, which one the upload sees is not known here.
+  const assigned = new RegExp(`(?<![\\w$.-])${variable}\\s*[:=]\\s*(\\S*)`, 'g');
+  const values = new Set([...text.matchAll(assigned)].map(([, value]) => nameOf(value)));
+  return values.size === 1 ? ([...values][0] ?? 'unread') : 'unread';
 }
 
 /** Maps uploaded as other@1 serve no error of web@1. Only names written in both places compare. */
@@ -191,7 +186,7 @@ function releaseName(app: App, facts: Facts, uploads: Upload[]): Finding[] {
       id: 'maps-release',
       level: 'check',
       title: 'Upload the source maps under the release that init() gives',
-      why: `The upload says ${given.filter((name) => name !== 'none').join(', ')} and the app says ${[...names].join(', ')}: maps of another release are never used.`,
+      why: `The upload says ${[...new Set(given)].filter((name) => name !== 'none').join(', ')} and the app says ${[...names].join(', ')}: maps of another release are never used.`,
       where,
       readme: 'source-maps',
     },

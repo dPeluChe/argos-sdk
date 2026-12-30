@@ -99,12 +99,21 @@ describe('source maps', () => {
     ['--release "$R"\nR="web@$V"', "'web@1'", false],
     ['--release "$R"\nR="other@$V"', "'web@1'", true],
     ['--release "other@$V"', 'env.RELEASE', false],
+    ['--release "$R"\nR="api@$V"\nR="web@$V"', "'web@1'", false],
+    ['--release "$R"\nR=$(read)\nx={ R: "bot@1" }', "'web@1'", false],
+    ['"$@"\nsh deploy.sh --release "web@$V"', "'web@1'", false],
     ['dist', "'web@1'", true],
     ['dist\nARGOS_RELEASE=web@1', "'web@1'", false],
   ])('compares the upload %s with the release %s', (flag, release, differs) => {
     const build = { 'vite.config.ts': VITE, 'deploy.sh': `argos-sourcemaps upload ${flag}` };
     const found = check(['vite'], build, undefined, { release });
     expect(found.includes('check maps-release')).toBe(differs);
+  });
+
+  it('asks no release of the upload of another tool', () => {
+    const upload = 'sentry-cli --url https://argos.example.com sourcemaps upload dist';
+    const build = { 'vite.config.ts': VITE, 'deploy.sh': upload };
+    expect(check(['vite'], build)).not.toContain('check maps-release');
   });
 
   it('follows the release of an upload to its variable', () => {
