@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { callsOf, importsOf, mask, sourceOf } from '../src/cli/doctor/source.js';
+import { callsOf, importsOf, mask, mentions, sourceOf } from '../src/cli/doctor/source.js';
 
 const source = (text: string) => sourceOf('a.ts', text);
 
@@ -45,11 +45,12 @@ describe('mask', () => {
     ['open comments', `${'/* '.repeat(50_000)}// @argos/`],
     ['escaped backticks', '`' + '\\`'.repeat(75_000) + '// @argos/'],
     ['namespaces', "import * as Sentry from '@sentry/browser'\n".repeat(3500)],
+    ['blank lines', `import { init } from '@argos/browser'${'\n'.repeat(100_000)}`],
     ['spaces', `import ${' '.repeat(100_000)}// @argos/`],
     ['promises', `${'[a] = await Promise.all(['.repeat(3000)}// @argos/`],
   ])('reads a hostile file of %s in time', (_, text) => {
     const start = performance.now();
-    importsOf(source(text));
+    for (const entry of importsOf(source(text)).slice(0, 1)) mentions(entry, 'init');
     expect(performance.now() - start).toBeLessThan(5000);
   });
 

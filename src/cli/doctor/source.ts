@@ -158,6 +158,7 @@ export interface Options {
   from: Import;
   source: Source;
   line: number;
+  offset: number;
 }
 
 export function lineOf(source: Source, offset: number): number {
@@ -201,6 +202,7 @@ function optionsAt(from: Import, open: number): Options {
     from,
     source,
     line: lineOf(source, open),
+    offset: open,
   };
   const passed = pieces(source.masked, open);
   if (passed === undefined) return { ...options, open: true };
@@ -219,7 +221,7 @@ function optionsAt(from: Import, open: number): Options {
   return options;
 }
 
-export const quoted = (text: string): string => text.replace(/[$]/g, '\\$&');
+export const quoted = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
 
 /** Where an import is written, clause included, and what it binds as the mask shows it. */
 interface Statement {
@@ -337,10 +339,35 @@ export function callsOf(from: Import, name: string): Options[] {
     .map((match) => optionsAt(from, match.index + match[0].length - 1));
 }
 
-/** An imported function that appears again without being called: something else may call it. */
-export function handedOver(from: Import, name: string): boolean {
+/** An imported name that appears again after its import. */
+export function appears(from: Import, name: string): boolean {
   const local = from.names.get(name);
   if (local === undefined) return false;
   const pattern = new RegExp(`(?<![\\w$.])${quoted(local)}(?![\\w$])`, 'g');
   return [...from.source.masked.matchAll(pattern)].length > 1;
+}
+
+/** JSX text can look like a comment that hides the rest of its file: the plain text settles it. */
+export function mentions({ source, names, namespace }: Import, name: string): boolean {
+  const callee = [names.get(name) ?? name, ...(namespace ? [`${namespace}.${name}`] : [])];
+  const pattern = `^(?![ \\t]*(?://|/?\\*)).*(?<![.\\w$])(?:${callee.map(quoted).join('|')})\\s*\\(`;
+  return new RegExp(pattern, 'm').test(source.text);
+}
+
+/**
+ * The function a call sits in, when it is declared with a name and not exported by default.
+ * Read from the last line that starts at the margin, so an odd quote cannot unbalance it.
+ */
+export function functionAround({ masked }: Source, offset: number): string | undefined {
+  const line = masked
+    .slice(0, offset)
+    .split('\n')
+    .reverse()
+    .find((text) => /^[^\s})\]]/.test(text));
+  const declared =
+    /^(?:export\s+)?(?:async\s+)?function\s+([\w$]+)/.exec(line ?? '') ??
+    /^(?:export\s+)?const\s+([\w$]+)[^=]*=\s*(?:async\s*)?(?:\((?!\s*(?:async\b|\(|function\b))[^;]*(?:=>|[(,{]\s*$)|[\w$]+\s*=>)/.exec(
+      line ?? '',
+    );
+  return declared?.[1];
 }

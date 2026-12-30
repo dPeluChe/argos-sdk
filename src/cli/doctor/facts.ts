@@ -1,5 +1,16 @@
+import { posix } from 'node:path';
 import { SDK, type App } from './repo.js';
-import { callsOf, lineOf, type Import, type Options, type Source } from './source.js';
+import {
+  appears,
+  callsOf,
+  functionAround,
+  lineOf,
+  mentions,
+  quoted,
+  type Import,
+  type Options,
+  type Source,
+} from './source.js';
 
 const WEB = /^(?:next|nuxt|vite|astro|react-dom|vue|svelte|@angular\/core|react-scripts|webpack)$/;
 const SERVER =
@@ -23,15 +34,68 @@ export function calls(app: App, module: string, name: string): Options[] {
   return importsFrom(app, module).flatMap((entry) => callsOf(entry, name));
 }
 
-/** Imported is used: linters drop the rest. Unknown when the module goes where we do not follow. */
+/** Imported and never named again is not used. Unknown when it goes where we do not follow. */
 export function uses(app: App, module: string, ...names: string[]): State {
   const from = importsFrom(app, module);
   const used = from.some(
     (entry) =>
-      !entry.opaque && names.some((n) => entry.names.has(n) || callsOf(entry, n).length > 0),
+      !entry.opaque && names.some((n) => appears(entry, n) || callsOf(entry, n).length > 0),
   );
   if (used) return 'on';
-  return from.some((entry) => entry.opaque) ? 'unknown' : 'off';
+  const hidden = from.some(
+    (entry) => entry.opaque || names.some((n) => entry.names.has(n) && mentions(entry, n)),
+  );
+  return hidden ? 'unknown' : 'off';
+}
+
+/** Files a framework, a page or a bundler loads by their name or their folder. */
+const ENTRY =
+  /(?:^|\/)(?:(?:main|index|app|_app|_layout|application|sentry\.client\.config|client|root|layout|page|template|providers?)\.\w+|(?:\+|instrumentation|hooks\.|gatsby-|entry[.-])[^/]*|(?:plugins|pages|routes|boot|middleware)\/.*|[^/]*\.(?:vue|svelte|astro|html))$/i;
+/** A template names a function inside a string, which the mask hides. */
+const TEMPLATE = /\.(?:vue|svelte|astro|html)$/;
+/** Called by the framework, wherever they are. */
+const HOOKS = /^(?:load|loader|clientLoader|register|setup|bootstrap|onClientEntry)$/;
+
+const count = (text: string, pattern: RegExp): number => text.match(pattern)?.length ?? 0;
+
+function isImported(app: App, { path }: Source): boolean {
+  // A shared package is loaded by its own name, and the app depends on it.
+  const shared = app.label !== '.' && !path.startsWith(`${app.label}/`);
+  if (shared || path.startsWith('../') || ENTRY.test(path)) return true;
+  const plain = posix.basename(path).replace(/\.\w+$/, '');
+  const file = quoted(plain);
+  const folder = quoted(path.split('/').at(-2) ?? '');
+  const named = new RegExp(
+    `['"\`][^'"\`\\n]*(?<![\\w.-])${file}(?:\\.\\w+)?(?:\\?[^'"\`\\n]*)?['"\`]`,
+  );
+  // import.meta.glob and the like load a folder without naming its files.
+  const glob = new RegExp(`(?<![\\w.-])${folder}/(?:\\*|\\$\\{)`);
+  const built = new RegExp(`(?<![\\w.-])${file}\\.\\w+(?![\\w-])`, 'g');
+  return (
+    app.sources.some(
+      (source) =>
+        source.path !== path &&
+        ((source.text.includes(plain) && named.test(source.bare)) ||
+          (folder !== '' && glob.test(source.text))),
+    ) || configured(app.build, built).length > 0
+  );
+}
+
+/** Why a call may never run: nothing imports its file, or nothing names its function again. */
+export function idle(app: App, { source, offset }: Options): string | undefined {
+  if (!isImported(app, source)) return `nothing here imports ${source.path}`;
+  const name = functionAround(source, offset);
+  if (name === undefined || HOOKS.test(name) || /(?:^|\/)\+/.test(source.path)) return undefined;
+  const word = new RegExp(`(?<![\\w$])${quoted(name)}(?![\\w$])`, 'g');
+  const clause = /\b(?:import|export)\s*(?:type\s*)?\{[^{}]*\}/g;
+  const named = app.sources.some((file) => {
+    if (!file.text.includes(name)) return false;
+    // Under another name it cannot be told apart, so it counts as called.
+    const plain = (text: string): string => (/\bas\b/.test(text) ? text : '');
+    const text = TEMPLATE.test(file.path) ? file.text : file.masked.replace(clause, plain);
+    return count(text, word) > (file === source ? 1 : 0);
+  });
+  return named ? undefined : `it is inside ${name}(), and nothing here calls that`;
 }
 
 export interface Facts {

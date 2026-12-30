@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 import { compareVersions } from '../../heartbeat.js';
 import { CHANGES, RULES, type Half } from './catalog.js';
-import type { Finding } from './finding.js';
+import { isOption } from './checks/options.js';
+import { IDS, type Finding } from './finding.js';
 import { SDK, read, type App } from './repo.js';
 
 export const FILE = '.argos.json';
@@ -88,6 +89,15 @@ export function settle(
       level: 'todo',
       title: `Fix ${FILE}: some of it could not be understood`,
       fix: '{ "reviewed": "<version>", "skip": { "<id>": "<why not>" } }',
+    });
+  }
+  const unknown = [...skip.keys()].filter((id) => !IDS.has(id) && !isOption(id));
+  if (unknown.length > 0) {
+    left.push({
+      id: 'argos-json',
+      level: 'todo',
+      title: `Fix ${FILE}: it skips ${unknown.join(', ')}, which is not an id of this command`,
+      why: 'The ids are the ones in brackets in this report.',
     });
   }
   return { left, skipped: skipped.map(({ id }) => ({ id, reason: skip.get(id) ?? '' })) };

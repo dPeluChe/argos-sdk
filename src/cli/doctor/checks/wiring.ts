@@ -2,6 +2,7 @@ import {
   calls,
   configured,
   factsOf,
+  idle,
   importsFrom,
   nextFolders,
   stateOf,
@@ -11,7 +12,7 @@ import {
 } from '../facts.js';
 import { at, ok, type Context, type Finding } from '../finding.js';
 import { SDK, type App } from '../repo.js';
-import { handedOver, lineOf, quoted, type Import, type Options } from '../source.js';
+import { appears, lineOf, mentions, quoted, type Options } from '../source.js';
 
 type Missing = Omit<Finding, 'level'> & { level?: Finding['level'] };
 
@@ -53,6 +54,36 @@ function everywhere(calls: Options[], key: string): { state: State; lacking: Opt
   return { state: calls.some((c) => stateOf([c], key) === 'unknown') ? 'unknown' : 'on', lacking };
 }
 
+/** The text of a release, following a constant to where the app writes it; none if it is lost. */
+function textOf(app: App, { keys, source }: Options): string | undefined {
+  const value = keys.get('release')?.replace(/!$|\s+as\s+\w+$/, '');
+  if (value === undefined || !/^[\w$]+$/.test(value)) return value;
+  const constant = new RegExp(`\\bconst\\s+${quoted(value)}\\s*(?::[^=]*)?=\\s*([^;\\n]+)`);
+  for (const file of [source, ...app.sources]) {
+    const found = file.text.includes(value) ? constant.exec(file.bare)?.[1] : undefined;
+    if (found !== undefined) return found.trim().replace(/!$|\s+as\s+\w+$/, '');
+  }
+  return undefined;
+}
+
+/** The page sends its events with one init and its errors with another. */
+function sameRelease(app: App, calls: Options[]): Finding[] {
+  const texts = calls.map((call) => textOf(app, call)).filter((text) => text !== undefined);
+  const different = new Set(texts.map((text) => text.replace(/['"`]/g, '"')));
+  if (different.size < 2) return [];
+  const written = texts.every((text) => /^(['"`])[^$]*\1$/.test(text));
+  return [
+    {
+      id: 'release-differs',
+      level: written ? 'todo' : 'check',
+      title: 'Give init() and Sentry.init the same release',
+      why: 'With two names, Argos cannot tie an error to the visits and source maps of its version.',
+      where: calls.map(at),
+      readme: 'quick-start',
+    },
+  ];
+}
+
 /** An error keeps its visit only when argosBeforeSend runs on it. */
 function hooked(app: App, call: Options): State {
   const value = call.keys.get('beforeSend');
@@ -66,11 +97,26 @@ function hooked(app: App, call: Options): State {
     : 'unknown';
 }
 
-/** JSX text can look like a comment that hides the rest of its file: the plain text settles it. */
-function mentionsInit({ source: { text }, names, namespace }: Import): boolean {
-  const callee = [names.get('init') ?? 'init', ...(namespace ? [`${namespace}.init`] : [])];
-  const pattern = `^(?!\\s*(?://|/?\\*)).*(?<![.\\w$])(?:${callee.map(quoted).join('|')})\\s*\\(`;
-  return new RegExp(pattern, 'm').test(text);
+interface Running {
+  id: string;
+  title: string;
+  doubt: string;
+  why: string;
+  readme: string;
+}
+
+/** ok unless every call sits where nothing in the repo reaches it. */
+function running(app: App, calls: Options[], { id, title, doubt, why, readme }: Running): Finding {
+  const reasons = calls.map((call) => idle(app, call));
+  if (reasons.includes(undefined)) return ok(id, title);
+  return {
+    id,
+    level: 'check',
+    title: doubt,
+    why: `As far as this command can see, ${String(reasons[0])}: ${why}.`,
+    where: calls.map(at),
+    readme,
+  };
 }
 
 function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
@@ -82,7 +128,7 @@ function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
     const reached = importsFrom(app, SDK);
     const elsewhere = app.imports.some((entry) => entry.module.startsWith(`${SDK}/`));
     const hidden = reached.find(
-      (entry) => entry.opaque || handedOver(entry, 'init') || mentionsInit(entry),
+      (entry) => entry.opaque || appears(entry, 'init') || mentions(entry, 'init'),
     );
     // A server or an agent can depend on a web library and still have no page.
     const doubt = hidden !== undefined || (reached.length === 0 && elsewhere && !facts.next);
@@ -99,7 +145,18 @@ function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
       },
     ];
   }
-  const findings = [ok('browser-init', `init() runs (${where.join(', ')})`)];
+  const findings = [
+    running(app, init, {
+      id: 'browser-init',
+      title: `init() runs (${where.join(', ')})`,
+      doubt: 'Make sure init() runs',
+      why: 'nothing is measured if it never runs',
+      readme: recipe,
+    }),
+  ];
+  // Convex talks over a socket: there is no request to mark.
+  const socket = 'convex' in app.deps && !facts.server;
+  const traced = uses(app, SDK, 'instrumentFetch', 'traceHeaders');
   findings.push(
     ...judge(
       either(uses(app, SDK, 'pageview'), stateOf(init, 'autoPageviews')),
@@ -114,23 +171,27 @@ function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
       },
       unknown,
     ),
-    ...judge(
-      uses(app, SDK, 'instrumentFetch', 'traceHeaders'),
-      'requests carry the visit',
-      {
-        id: 'trace-fetch',
-        level: facts.next ? 'todo' : 'check',
-        title: facts.next
-          ? 'Call instrumentFetch() after init()'
-          : 'If this app calls a backend of yours, call instrumentFetch() after init()',
-        why: 'Without it an error of the backend cannot be tied to the visit that caused it.',
-        where,
-        fix: "instrumentFetch(), or instrumentFetch({ origins: ['https://api.example.com'] }) for an API on another host, whose CORS must allow traceparent and baggage",
-        readme: 'instrumentfetch-options',
-      },
-      unknown,
-    ),
   );
+  if (traced !== 'off' || !socket) {
+    findings.push(
+      ...judge(
+        traced,
+        'requests carry the visit',
+        {
+          id: 'trace-fetch',
+          level: facts.next ? 'todo' : 'check',
+          title: facts.next
+            ? 'Call instrumentFetch() after init()'
+            : 'If this app calls a backend of yours, call instrumentFetch() after init()',
+          why: 'Without it an error of the backend cannot be tied to the visit that caused it.',
+          where,
+          fix: "instrumentFetch(), or instrumentFetch({ origins: ['https://api.example.com'] }) for an API on another host, whose CORS must allow traceparent and baggage",
+          readme: 'instrumentfetch-options',
+        },
+        unknown,
+      ),
+    );
+  }
   if (facts.router) {
     findings.push(
       ...judge(
@@ -157,7 +218,15 @@ function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
     });
     return findings;
   }
-  findings.push(ok('browser-errors', `browser errors are captured (${errors.join(', ')})`));
+  findings.push(
+    running(app, sentry, {
+      id: 'browser-errors',
+      title: `browser errors are captured (${errors.join(', ')})`,
+      doubt: 'Make sure Sentry.init runs in the browser',
+      why: 'no error arrives if it never runs',
+      readme: recipe,
+    }),
+  );
   const unhooked = sentry.filter((call) => hooked(app, call) === 'off');
   const doubtful = sentry.some((call) => hooked(app, call) === 'unknown');
   findings.push(
@@ -191,6 +260,7 @@ export function wiringChecks({ app }: Context): Finding[] {
     ...calls(app, `${SDK}/server`, 'initServer'),
     ...calls(app, `${SDK}/agents`, 'initAgents'),
   ];
+  findings.push(...sameRelease(app, [...facts.init, ...facts.sentryBrowser]));
   const named = everywhere(all, 'release');
   const injected = configured(app.build, /\bsentry(?:Vite|Webpack|Rollup|Esbuild)Plugin\b/g);
   // Sentry for Node reads both from the environment by itself.
