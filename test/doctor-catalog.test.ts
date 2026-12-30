@@ -78,6 +78,7 @@ describe('optionChecks', () => {
     expect(told('b.ts', 'el.innerHTML = \'<a data-argos-event="buy">\';')).toBe(false);
     expect(told('b.ts', "el.dataset['argosEvent'] = 'buy';")).toBe(false);
     expect(told('b.tsx', 'return <p>Don\'t, <a data-argos-event="buy">buy</a></p>;')).toBe(false);
+    expect(told('b.tsx', '  Don\'t wait, <a data-argos-event="buy">buy</a>')).toBe(false);
     expect(told('b.tsx', 'x({ __html: \'<a data-argos-event="buy">\' });')).toBe(false);
     expect(told('b.ts', 'const help = [\n  \'<a data-argos-event="buy">\',\n];')).toBe(true);
     expect(told('b.ts', 'const help = `Use \\`data-argos-event="name"\\``;')).toBe(true);

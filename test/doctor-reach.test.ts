@@ -185,13 +185,18 @@ describe('what argos doctor takes for code that runs', () => {
     expect(await ids('ok')).toContain('browser-init');
   });
 
-  it('takes a component of a whole module for a use', async () => {
+  it.each([
+    "import * as Lib from './lib';\nrender(<Lib.Start />);",
+    "const Lazy = lazy(() => import('./lib').then((m) => ({ default: m.Start })));\nrender(Lazy);",
+    "const Lazy = dynamic(() => import('@acme/ui').then((mod) => mod.Start), { ssr: false });",
+    "const lib = await import('./lib');\naddEventListener('load', lib.Start);",
+  ])('takes a member of a whole module for a use: %s', async (main) => {
     await put({
       'package.json': web(),
       'src/argos.ts':
         "import { init } from '@argos/browser';\nexport function Start() {\n  init({});\n}",
       'src/lib.ts': "export * from './argos';",
-      'src/main.ts': "import * as Lib from './lib';\nrender(<Lib.Start />);",
+      'src/main.ts': main,
     });
     expect(await ids('ok')).toContain('browser-init');
   });

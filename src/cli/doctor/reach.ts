@@ -123,6 +123,10 @@ function holder(app: App, source: Source, offset: number): string | undefined {
 
 const LOADS = /\b(?:from|import|require)\b[\s(]*(['"`])([^'"`\s]+)\1/g;
 
+/** What holds a whole module: a namespace, or the name that receives a dynamic import. */
+const WHOLE =
+  /\bimport\s*\*\s*as\s+([\w$]+)|\bimport\s*\([^()]*\)\s*\.then\(\s*(?:async\s+)?\(?\s*([\w$]+)|\b(?:const|let|var)\s+([\w$]+)\s*=\s*await\s+import\b/g;
+
 /** Uses of a function in another file: one that loads its module, imports its name or has it as a member. */
 function borrowed(app: App, file: Source, name: string, home: Source): number[] {
   if (!file.text.includes(name)) return [];
@@ -135,8 +139,8 @@ function borrowed(app: App, file: Source, name: string, home: Source): number[] 
   const clauses = file.masked.match(/\bimport\b[^;'"()]*\bfrom\b/g) ?? [];
   if (clauses.some((clause) => word.test(clause))) return sites(file, name);
   // Not called on the spot, range.start is any field: only one of a whole module counts.
-  const whole = [...file.masked.matchAll(/\bimport\s*\*\s*as\s+([\w$]+)/g)].map(([, as]) =>
-    quoted(as),
+  const whole = [...file.masked.matchAll(WHOLE)].map(([, as, then, awaited]) =>
+    quoted(as || then || awaited),
   );
   const field =
     whole.length > 0 ? `|(?<=(?<![\\w$.])(?:${whole.join('|')}))\\.${quoted(name)}(?![\\w$])` : '';

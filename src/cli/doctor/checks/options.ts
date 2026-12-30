@@ -14,7 +14,7 @@ export function idOf(option: string): string {
 const ATTRIBUTE = /(?<!\[)data-argos-event\]?\s*=/;
 const KEY = /(['"`])(?:\[attr\.)?data-argos-event\]?\1|\[(['"`])argosEvent\2\]/;
 /** JSX after other JSX on one line: an apostrophe in its text can look like the start of a string. */
-const TAG = /<\w.*>.*<\w[^<]*data-argos-event\s*=/;
+const TAG = /(?:<\w.*>|\w'\w).*<\w[^<]*data-argos-event\s*=/;
 const HTML =
   /\bhtml\s*`|\btemplate\s*:|(?:[Ii]nner|outer)HTML\b|\b__html\b|\binsertAdjacentHTML\b|\bdocument\.write|\bcreateContextualFragment\b|\.(?:html|append|prepend|before|after|replaceWith|send)\s*\(|\$\(/;
 
