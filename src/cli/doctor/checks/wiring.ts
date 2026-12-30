@@ -92,6 +92,9 @@ function sameRelease(app: App, calls: Options[]): Finding[] {
   ];
 }
 
+/** What is imported from anywhere but a file of the repo, Sentry aside. */
+const PACKAGED = /\bimport\s+([^;'"]*?)\bfrom\s*['"](?![./]|@sentry\/)[^'"\n]+['"]/g;
+
 /** An error keeps its visit only when argosBeforeSend runs on it. */
 function hooked(app: App, call: Options): State {
   const value = call.keys.get('beforeSend');
@@ -99,6 +102,13 @@ function hooked(app: App, call: Options): State {
   const local = importsFrom(app, SDK).map((entry) => entry.names.get('argosBeforeSend'));
   const ours = ['argosBeforeSend', ...local].filter((name) => name !== undefined).map(quoted);
   if (new RegExp(`(?<![\\w$])(?:${ours.join('|')})(?![\\w$])`).test(value)) return 'on';
+  // What comes from another package can be calling it out of sight.
+  const packaged = [...call.source.bare.matchAll(PACKAGED)].some(([, clause]) =>
+    (clause.match(/[\w$]+/g) ?? []).some((name) =>
+      new RegExp(`(?<![\\w$.])${quoted(name)}(?![\\w$])`).test(value),
+    ),
+  );
+  if (packaged) return 'unknown';
   // Named nowhere in the repo, no hook of its own can be calling it.
   if (!app.sources.some((file) => file.bare.includes('argosBeforeSend'))) return 'off';
   // A hook written here that calls nothing cannot be calling ours.

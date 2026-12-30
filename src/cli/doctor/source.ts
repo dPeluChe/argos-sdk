@@ -361,15 +361,16 @@ export function mentions({ source, names, namespace }: Import, name: string): bo
 export function functionAround({ masked }: Source, offset: number): string | undefined {
   // At the margin, it is in none.
   if (offset === 0 || masked[offset - 1] === '\n') return undefined;
-  const line = masked
-    .slice(0, offset)
-    .split('\n')
-    .reverse()
-    .find((text) => /^[^\s})\]]/.test(text));
+  let line = '';
+  for (let end = offset; end > 0 && !/^[^\s})\]]/.test(line);) {
+    const start = masked.lastIndexOf('\n', end - 1) + 1;
+    line = masked.slice(start, end);
+    end = start - 1;
+  }
   const declared =
-    /^(?:export\s+)?(?:async\s+)?function\s+([\w$]+)/.exec(line ?? '') ??
+    /^(?:export\s+)?(?:async\s+)?function\s+([\w$]+)/.exec(line) ??
     /^(?:export\s+)?const\s+([\w$]+)[^=]*=\s*(?:async\s*)?(?:\((?!\s*(?:async\b|\(|function\b))[^;]*(?:=>|[(,{]\s*$)|[\w$]+\s*=>)/.exec(
-      line ?? '',
+      line,
     );
   return declared?.[1];
 }

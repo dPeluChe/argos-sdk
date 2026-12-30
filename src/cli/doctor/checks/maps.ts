@@ -16,8 +16,18 @@ const UPLOAD =
   /(?:argos-sourcemaps|@argos\/browser\/dist\/cli\/sourcemaps)(?:\.js)?[\s'"`,[\]\\]*\bupload\b|sentry-cli\b[^\n]*\bsourcemaps|\bsentry(?:Vite|Webpack|Rollup|Esbuild)Plugin\b|\bwithSentryConfig\b/g;
 /** The command by name, with its `upload` out of sight or missing. */
 const NAMED = /argos-sourcemaps|@argos\/browser\/dist\/cli\/sourcemaps/g;
-/** Names a file without running it. */
-const SHOWN = /(?:^|[;&|"'`(])\s*(?:RUN\s+)?(?:echo|printf|cat|ls|chmod|COPY|ADD)\s[^;&|]*$/;
+/** The text names a file without running it: an echo, or a COPY that keeps its name. */
+function isShown({ text }: Source, index: number): boolean {
+  const end = text.indexOf('\n', index);
+  const before = text.slice(text.lastIndexOf('\n', index) + 1, index);
+  const rest = text.slice(index, end < 0 ? undefined : end).trim();
+  if (/^\s*(?:COPY|ADD)\s/.test(before)) {
+    const [file, to = '.'] = rest.split(/\s+/);
+    return /[./]$/.test(to) || to.split('/').at(-1) === file.split('/').at(-1);
+  }
+  return /(?:^|[;&|"'`(])\s*(?:RUN\s+)?(?:echo|printf|cat|ls|chmod)\s[^;&|]*$/.test(before);
+}
+
 /** `find dist -name '*.map' -delete`, `rm dist/*.map` or rimraf; a script does it in two places. */
 const REMOVES =
   /\.map\b.{0,300}-delete|\b(?:rm|rimraf)\b.{0,300}\.map\b|filesToDeleteAfterUpload|deleteSourcemapsAfterUpload/;
@@ -119,7 +129,7 @@ function isRun(app: App, file: Source, offset: number, seen = new Set<string>())
   return configured(app.build, word).some(
     ({ source, match }) =>
       (source !== file || scripts) &&
-      !SHOWN.test(source.text.slice(source.text.lastIndexOf('\n', match.index) + 1, match.index)) &&
+      !isShown(source, match.index) &&
       isRun(app, source, match.index, seen),
   );
 }
@@ -128,22 +138,26 @@ function isRun(app: App, file: Source, offset: number, seen = new Set<string>())
 function releaseName(app: App, facts: Facts, uploads: ReturnType<typeof configured>): Finding[] {
   const nameOf = (text: string | undefined): string | undefined =>
     /^['"`]([\w./-]+@)/.exec(text ?? '')?.[1];
-  const calls = [...facts.init, ...facts.sentryBrowser];
+  const calls = [...facts.init, ...facts.sentryBrowser, ...facts.sentryServer];
   const names = new Set(calls.map((call) => nameOf(releaseOf(app, call))));
   names.delete(undefined);
   if (names.size === 0) return [];
   const wrong = uploads.flatMap(({ source, match, where }) => {
     const after = source.text.slice(match.index, match.index + 400);
-    const name = /--release\b['"`,=\s\\]*([\w./-]+@)/.exec(after)?.[1];
-    return name === undefined || names.has(name) ? [] : [{ name, where }];
+    const name = /--release\b['"`,=\s\\]*([\w./-]+@)?/.exec(after);
+    return name === null ? [] : [{ name: nameOf(`'${name.at(1) ?? ''}`), where }];
   });
-  if (wrong.length === 0) return [];
+  // Another app can upload next to this one: one that matches, or cannot be read, is enough.
+  const [first] = wrong;
+  if (wrong.length === 0 || wrong.some(({ name }) => name === undefined || names.has(name))) {
+    return [];
+  }
   return [
     {
       id: 'maps-release',
       level: 'check',
       title: 'Upload the source maps under the release that init() gives',
-      why: `The upload says ${wrong[0].name} and the app says ${[...names].join(', ')}: maps of another release are never used.`,
+      why: `The upload says ${String(first.name)} and the app says ${[...names].join(', ')}: maps of another release are never used.`,
       where: [...wrong.map((upload) => upload.where), ...calls.map(at)],
       readme: 'source-maps',
     },

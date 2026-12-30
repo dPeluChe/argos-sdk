@@ -110,6 +110,74 @@ describe('what argos doctor takes for code that runs', () => {
     expect(await ids('ok')).toContain('browser-init');
   });
 
+  it.each([
+    [
+      'TanStack Start',
+      { '@tanstack/react-start': '1' },
+      'src/router.tsx',
+      'export function getRouter() {',
+    ],
+    ['Nuxt', { nuxt: '3' }, 'composables/useArgos.ts', 'export const useArgos = () => {'],
+    ['Expo on the web', {}, 'src/lib/argos.web.ts', 'export default () => {'],
+    ['webpack', {}, 'src/tracking.ts', 'export default () => {'],
+  ] as [string, Record<string, string>, string, string][])(
+    'knows how %s loads it',
+    async (_, deps, path, open) => {
+      await put({
+        'package.json': web(deps),
+        'src/main.ts': "import './lib/argos';",
+        'config/webpack.config.js': "module.exports = { entry: './src/tracking' };",
+        'app.vue': '<script setup>\nuseArgos();\n</script>',
+        [path]: `import { init } from '@argos/browser';\n${open}\n  init({});\n}`,
+      });
+      expect(await ids('ok')).toContain('browser-init');
+    },
+  );
+
+  it('does not lose an export after a type without a semicolon', async () => {
+    await put({
+      'package.json': web(),
+      'src/main.ts': "import './lib';",
+      'src/lib/index.ts': "export type Props = { a: number }\nexport * from './argos'\n",
+      'src/lib/argos.ts': "import { init } from '@argos/browser';\ninit({});",
+    });
+    expect(await ids('ok')).toContain('browser-init');
+  });
+
+  it('is not fooled by the folder app/ of Next.js, nor by the name of a package', async () => {
+    const provider =
+      "import { init } from '@argos/browser';\nexport function ArgosProvider() {\n  init({});\n}";
+    await put({ 'package.json': web({ next: '16' }), 'src/app/argos-provider.tsx': provider });
+    expect(await ids('check')).toContain('browser-init');
+    await put({
+      'src/app/layout.tsx':
+        "import { ArgosProvider } from './argos-provider';\nexport default () => <ArgosProvider />;",
+    });
+    expect(await ids('ok')).toContain('browser-init');
+    await rm(join(root, 'src/app'), { recursive: true });
+    await put({
+      'package.json': web(),
+      'src/browser.ts': "import { init } from '@argos/browser';\ninit({});",
+    });
+    expect(await ids('check')).toContain('browser-init');
+  });
+
+  it('walks a crowd of functions that call each other, and nobody calls, in time', async () => {
+    const layer = (n: number): string =>
+      Array.from({ length: 24 }, (_, i) => {
+        const calls = Array.from({ length: 24 }, (__, j) => `  f${String(n - 1)}x${String(j)}();`);
+        return `function f${String(n)}x${String(i)}() {\n${n === 0 ? '  start();' : calls.join('\n')}\n}`;
+      }).join('\n');
+    const text = `import { init } from '@argos/browser';\nfunction start() {\n  init({});\n}\n`;
+    await put({
+      'package.json': web(),
+      'src/argos.ts': text + [0, 1, 2, 3].map(layer).join('\n'),
+    });
+    const start = performance.now();
+    expect(await ids('check')).toContain('browser-init');
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+
   it('wants somebody to call the notFound() that a module passes on', async () => {
     const level = async (files: Record<string, string>): Promise<string | undefined> => {
       await put({

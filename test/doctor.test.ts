@@ -240,6 +240,9 @@ instrumentFetch();`;
     );
     await put({ 'package.json': web(), 'src/argos.ts': own });
     expect(await ids('todo')).toEqual(['errors-visit']);
+    await put({ 'src/argos.ts': `import { scrub } from '@acme/telemetry';\n${own}` });
+    expect(await ids('check')).toEqual(['errors-visit-unseen']);
+    await put({ 'src/argos.ts': own });
     await put({
       'src/scrub.ts':
         "import { argosBeforeSend as b } from '@argos/browser';\nexport const scrub = (e) => b(e);",

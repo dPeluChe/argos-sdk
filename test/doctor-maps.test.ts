@@ -93,6 +93,7 @@ describe('source maps', () => {
     ['--release `web@${sha}`', '`web@${v}`', false],
     ['--release `other@${sha}`', '`web@${v}`', true],
     ['--release "other@$V" \\\n  dist', "'web@1'", true],
+    ['--release "admin@$V" a\nargos-sourcemaps upload --release "web@$V"', "'web@1'", false],
     ['--release "$R"', "'web@1'", false],
     ['--release "other@$V"', 'env.RELEASE', false],
     ['dist', "'web@1'", false],
@@ -133,6 +134,12 @@ describe('source maps', () => {
       'scripts/lib/args.mjs': "export const args = () => ['upload', '--release', release];",
     };
     expect(check(['vite'], build)).toEqual(['ok maps-upload']);
+  });
+
+  it('follows a script that a Dockerfile copies under another name', () => {
+    const build = { 'vite.config.ts': VITE, 'scripts/up.sh': UPLOAD + DELETE };
+    const Dockerfile = 'COPY scripts/up.sh /entry.sh\nCMD ["/entry.sh"]';
+    expect(check(['vite'], { ...build, Dockerfile })).toEqual(['ok maps-upload']);
   });
 
   it('does not take a message that names the command for an upload', () => {
