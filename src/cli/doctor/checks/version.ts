@@ -40,7 +40,8 @@ export function versionChecks({ app, newest }: Context): Finding[] {
   const behind = (version: string | undefined): boolean =>
     newest !== undefined && version !== undefined && compareVersions(version, newest) < 0;
   // When package.json already asks for the newest, the install is the whole update.
-  const outdated = behind(stale ? wanted : current);
+  const from = stale ? wanted : current;
+  const outdated = behind(from);
   const fromGit = /^(?:github:|git[+:])/.test(declared);
   // An update by the tarball command below already leaves git behind.
   if (fromGit && !outdated) {
@@ -54,7 +55,8 @@ export function versionChecks({ app, newest }: Context): Finding[] {
       readme: 'install',
     });
   }
-  if (stale) {
+  // The update command installs too.
+  if (stale && !outdated) {
     findings.push({
       id: 'sdk-installed',
       level: 'todo',
@@ -74,7 +76,7 @@ export function versionChecks({ app, newest }: Context): Finding[] {
     findings.push({
       id: 'sdk-version',
       level: 'todo',
-      title: `Update the SDK from ${current ?? 'an older version'} to ${newest}, then run this command again`,
+      title: `Update the SDK from ${from ?? 'an older version'} to ${newest}, then run this command again`,
       why: 'Do it first: the new version brings its own list of what to change.',
       where: [manifest(app)],
       fix: installCommand(app, newest),
