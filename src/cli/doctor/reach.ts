@@ -121,17 +121,26 @@ function holder(app: App, source: Source, offset: number): string | undefined {
   return exported.test(source.masked) ? undefined : name;
 }
 
-/** Uses of a function in another file: imported there, or called as a member of its module. */
-function borrowed(app: App, file: Source, name: string): number[] {
+const LOADS = /\b(?:from|import|require)\b[\s(]*(['"`])([^'"`\s]+)\1/g;
+
+/** Uses of a function in another file: one that loads its module, imports its name or has it as a member. */
+function borrowed(app: App, file: Source, name: string, home: Source): number[] {
   if (!file.text.includes(name)) return [];
-  const word = `(?<![\\w$])${quoted(name)}(?![\\w$])`;
-  // The clause can come from import, from require() or from the module an import() gives.
-  const given = new RegExp(
-    `\\bimport\\b[^;'"]*${word}[^;'"]*\\bfrom\\b|\\{[^{}]*${word}[^{}]*\\}\\s*(?:=\\s*(?:await|require)\\b|\\)\\s*=>)`,
-  );
   // Nuxt imports what a composable exports without saying so.
-  if ('nuxt' in app.deps || given.test(file.masked)) return sites(file, name);
-  const member = new RegExp(`\\.\\s*${quoted(name)}\\s*(?:\\?\\.\\s*)?\\(`, 'g');
+  if ('nuxt' in app.deps) return sites(file, name);
+  const loads = [...file.bare.matchAll(LOADS)];
+  if (loads.some(([, , spec]) => names(spec, file.path, home.path))) return sites(file, name);
+  // Through a barrel only the name is the same.
+  const word = new RegExp(`(?<![\\w$])${quoted(name)}(?![\\w$])`);
+  const clauses = file.masked.match(/\bimport\b[^;'"()]*\bfrom\b/g) ?? [];
+  if (clauses.some((clause) => word.test(clause))) return sites(file, name);
+  // Not called on the spot, range.start is any field: only one of a whole module counts.
+  const whole = [...file.masked.matchAll(/\bimport\s*\*\s*as\s+([\w$]+)/g)].map(([, as]) =>
+    quoted(as),
+  );
+  const field =
+    whole.length > 0 ? `|(?<=(?<![\\w$.])(?:${whole.join('|')}))\\.${quoted(name)}(?![\\w$])` : '';
+  const member = new RegExp(`\\.\\s*${quoted(name)}\\s*(?:\\?\\.\\s*)?\\(${field}`, 'g');
   return [...file.masked.matchAll(member)].map(({ index }) => index);
 }
 
@@ -150,7 +159,7 @@ function unreached(app: App, source: Source, offset: number): string | undefined
         if (word.test(file.text)) return undefined;
         continue;
       }
-      for (const at of file === home ? sites(file, name) : borrowed(app, file, name)) {
+      for (const at of file === home ? sites(file, name) : borrowed(app, file, name, home)) {
         const caller = holder(app, file, at);
         if (caller === undefined) return undefined;
         waiting.set(`${file.path} ${caller}`, { home: file, name: caller });

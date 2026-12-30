@@ -13,9 +13,10 @@ export function idOf(option: string): string {
 
 const ATTRIBUTE = /(?<!\[)data-argos-event\]?\s*=/;
 const KEY = /(['"`])(?:\[attr\.)?data-argos-event\]?\1|\[(['"`])argosEvent\2\]/;
-/** A line of JSX, where an apostrophe in the text can look like the start of a string. */
-const TAG = /^\s*<.*(?<!\[)data-argos-event\]?\s*=/m;
-const HTML = /\bhtml\s*`|\btemplate\s*:|\b(?:inner|outer)HTML\b|\binsertAdjacentHTML\b/;
+/** JSX after other JSX on one line: an apostrophe in its text can look like the start of a string. */
+const TAG = /<\w.*>.*<\w[^<]*data-argos-event\s*=/;
+const HTML =
+  /\bhtml\s*`|\btemplate\s*:|(?:[Ii]nner|outer)HTML\b|\b__html\b|\binsertAdjacentHTML\b|\bdocument\.write|\bcreateContextualFragment\b|\.(?:html|append|prepend|before|after|replaceWith|send)\s*\(|\$\(/;
 
 /** autoClicks reports only marked elements: with none, it is on and says nothing. */
 function unmarked(app: App, init: Options[]): Finding[] {
@@ -23,7 +24,9 @@ function unmarked(app: App, init: Options[]): Finding[] {
     if (/\bargosEvent\b/.test(masked) || KEY.test(bare)) return true;
     // Inside a string it marks something only where strings become HTML: else it is a help text.
     const html = /\.(?:vue|svelte|astro|html)$/.test(path) || HTML.test(masked);
-    return ATTRIBUTE.test(html ? bare : masked) || TAG.test(bare);
+    if (ATTRIBUTE.test(html ? bare : masked)) return true;
+    const lines = bare.split('\n').filter((line) => line.includes('data-argos-event'));
+    return lines.some((line) => TAG.test(line));
   });
   if (marked) return [];
   return [

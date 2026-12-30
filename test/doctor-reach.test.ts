@@ -141,7 +141,8 @@ describe('what argos doctor takes for code that runs', () => {
         "import { init } from '@argos/browser';\nexport function start() {\n  init({});\n}",
       'src/telemetry.ts':
         "export function startTelemetry() {\n  void import('./argos').then((module) => module.start());\n}",
-      'src/card.ts': 'const start = 1;\nexport const label = `${start}`;\nprint(start);',
+      'src/card.ts':
+        'const start = 1;\nexport const label = `${start}`;\nprint(start, range.start);',
       'src/main.ts': `import './card';\n${main}`,
     });
     await put(files("import { startTelemetry } from './telemetry';"));
@@ -158,6 +159,11 @@ describe('what argos doctor takes for code that runs', () => {
     "const { start } = require('./argos');\nstart();",
     "import('./argos').then(({ start }) => start());",
     "import start from './argos';\nstart();",
+    "const Lazy = lazy(() => import('./argos').then((m) => ({ default: m.start })));\nrender(Lazy);",
+    "import * as argos from './argos';\naddEventListener('load', argos.start);",
+    "const [{ start }] = await Promise.all([import('./argos')]);\nstart();",
+    "import('./argos').then(({ start }: typeof import('./argos')) => start());",
+    "import('./argos').then(function ({ start }) {\n  start();\n});",
   ])('finds the call of a function in %s', async (main) => {
     await put({
       'package.json': web(),
@@ -166,6 +172,41 @@ describe('what argos doctor takes for code that runs', () => {
       'src/main.ts': main,
     });
     expect(await ids('ok')).toContain('browser-init');
+  });
+
+  it('follows a function that a module passes on under another name', async () => {
+    await put({
+      'package.json': web(),
+      'src/argos.ts':
+        "import { init } from '@argos/browser';\nexport function start() {\n  init({});\n}",
+      'src/lib.ts': "export { start as startArgos } from './argos';",
+      'src/main.ts': "import { startArgos } from './lib';\nstartArgos();",
+    });
+    expect(await ids('ok')).toContain('browser-init');
+  });
+
+  it('takes a component of a whole module for a use', async () => {
+    await put({
+      'package.json': web(),
+      'src/argos.ts':
+        "import { init } from '@argos/browser';\nexport function Start() {\n  init({});\n}",
+      'src/lib.ts': "export * from './argos';",
+      'src/main.ts': "import * as Lib from './lib';\nrender(<Lib.Start />);",
+    });
+    expect(await ids('ok')).toContain('browser-init');
+  });
+
+  it('reads long blanks and long braces in time', async () => {
+    const init =
+      "import { init } from '@argos/browser';\nfunction start() {\n  init({ autoClicks: true });\n}\n";
+    await put({
+      'package.json': web(),
+      'src/argos.ts': init + '\n'.repeat(80_000),
+      'src/names.ts': `const x = { ${'start, '.repeat(8000)} };\n${'import(a); start;\n'.repeat(800)}`,
+    });
+    const begun = performance.now();
+    expect(await ids('check')).toContain('browser-init');
+    expect(performance.now() - begun).toBeLessThan(5000);
   });
 
   it('finds a file through baseUrl, and one of a package kept inside the app', async () => {
