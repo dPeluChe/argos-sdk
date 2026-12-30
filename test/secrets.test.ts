@@ -115,3 +115,10 @@ describe('withoutSecrets', () => {
     maskParams();
   });
 });
+
+it.each(['password_confirmation', 'passwordConfirm', 'card_number', 'cvv', 'iban'])(
+  'masks %s, as ingest does',
+  (name) => {
+    expect(withoutSecrets(`/pay?${name}=x1234`)).toBe(`/pay?${name}=[Filtered]`);
+  },
+);

@@ -1,6 +1,6 @@
 // The names are the ones argos-workers filters at ingest (internal/redact): change both.
 const SECRET_NAME =
-  /(?:authorization|cookies?|password|passwd|passphrase|pwd|secret|(?:secret|private|api|access)key|credentials?|token|tokenhash|idtokenhint|jwt|jwtassertion|signature)$/;
+  /(?:authorization|cookies?|password(?:confirm|confirmation|again|hash)?|cardnumber|ccnumber|cvv|cvc|iban|passwd|passphrase|pwd|secret|(?:secret|private|api|access)key|credentials?|token|tokenhash|idtokenhint|jwt|jwtassertion|signature)$/;
 const PLAIN_TOKEN =
   /(?:page|next|prev|pagination|continuation|resume|sync|cursor|progress|per|first|last|max|stop|eos|bos|pad|unk)token$/;
 const LOGIN_CODE =
