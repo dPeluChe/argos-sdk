@@ -301,7 +301,10 @@ instrumentFetch();`;
       'package.json': manifest({ '@argos/browser': 'github:dPeluChe/argos-sdk#v0.18.0' }),
       'node_modules/@argos/browser/package.json': sdk('0.17.1'),
     });
-    expect(await ids('todo')).toEqual(['sdk-installed', 'sdk-version']);
+    expect(await ids('todo')).toEqual(['sdk-source', 'sdk-installed']);
+    const todo = (await report('0.19.0')).apps[0].findings.filter((f) => f.level === 'todo');
+    expect(todo.map((f) => f.id)).toEqual(['sdk-version']);
+    expect(todo[0].title).toContain('from 0.18.0 to 0.19.0');
     await put({ 'node_modules/@argos/browser/package.json': sdk('0.18.0') });
     expect(await ids('todo')).toEqual(['sdk-source']);
   });

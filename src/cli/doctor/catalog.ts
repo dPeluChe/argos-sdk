@@ -68,7 +68,7 @@ export const OPTIONS: Record<keyof InitOptions, Option | null> = {
   },
   secretParams: {
     title: 'secretParams names the URL parameters that are private in this app',
-    why: 'token and password are always filtered; Argos cannot guess folio or rfc.',
+    why: 'token and password are always filtered; Argos cannot guess folio, rfc, or the box of a search that leaves its text in the URL.',
     half: 'browser',
     since: '0.17.1',
     readme: 'private-url-parameters',

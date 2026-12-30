@@ -35,8 +35,13 @@ export function versionChecks({ app, newest }: Context): Finding[] {
   const wanted = NUMBER.exec(declared)?.[0];
   const exact = !/^[~^><=*]/.test(declared);
   const current = app.installed ?? wanted;
-  const outdated =
-    newest !== undefined && current !== undefined && compareVersions(current, newest) < 0;
+  const { installed } = app;
+  const stale = exact && installed !== undefined && wanted !== undefined && installed !== wanted;
+  const behind = (version: string | undefined): boolean =>
+    newest !== undefined && version !== undefined && compareVersions(version, newest) < 0;
+  // When package.json already asks for the newest, the install is the whole update.
+  const from = stale ? wanted : current;
+  const outdated = behind(from);
   const fromGit = /^(?:github:|git[+:])/.test(declared);
   // An update by the tarball command below already leaves git behind.
   if (fromGit && !outdated) {
@@ -50,11 +55,12 @@ export function versionChecks({ app, newest }: Context): Finding[] {
       readme: 'install',
     });
   }
-  if (exact && app.installed !== undefined && wanted !== undefined && app.installed !== wanted) {
+  // The update command installs too.
+  if (stale && !outdated) {
     findings.push({
       id: 'sdk-installed',
       level: 'todo',
-      title: `node_modules has ${app.installed} and package.json asks for ${wanted}`,
+      title: `node_modules has ${installed} and package.json asks for ${wanted}`,
       fix: `Run ${app.manager} install, then run this command again.`,
     });
   }
@@ -70,12 +76,12 @@ export function versionChecks({ app, newest }: Context): Finding[] {
     findings.push({
       id: 'sdk-version',
       level: 'todo',
-      title: `Update the SDK from ${current} to ${newest}, then run this command again`,
+      title: `Update the SDK from ${from ?? 'an older version'} to ${newest}, then run this command again`,
       why: 'Do it first: the new version brings its own list of what to change.',
       where: [manifest(app)],
       fix: installCommand(app, newest),
     });
-  } else if (current !== undefined) {
+  } else if (current !== undefined && !stale) {
     findings.push(ok('sdk-version', `SDK ${current} is the newest`));
   }
   return findings;
