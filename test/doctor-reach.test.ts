@@ -134,6 +134,40 @@ describe('what argos doctor takes for code that runs', () => {
     },
   );
 
+  it('does not take a variable of the same name for a call', async () => {
+    const files = (main: string): Record<string, string> => ({
+      'package.json': web(),
+      'src/argos.ts':
+        "import { init } from '@argos/browser';\nexport function start() {\n  init({});\n}",
+      'src/telemetry.ts':
+        "export function startTelemetry() {\n  void import('./argos').then((module) => module.start());\n}",
+      'src/card.ts': 'const start = 1;\nexport const label = `${start}`;\nprint(start);',
+      'src/main.ts': `import './card';\n${main}`,
+    });
+    await put(files("import { startTelemetry } from './telemetry';"));
+    expect(await ids('check')).toContain('browser-init');
+    await put(files("import { startTelemetry } from './telemetry';\nstartTelemetry();"));
+    expect(await ids('ok')).toContain('browser-init');
+  });
+
+  it.each([
+    "import { start } from './argos';\naddEventListener('load', start);",
+    "import { start as boot } from './argos';\nboot();",
+    "import * as argos from './argos';\nargos.start();",
+    "const { start } = await import('./argos');\nstart();",
+    "const { start } = require('./argos');\nstart();",
+    "import('./argos').then(({ start }) => start());",
+    "import start from './argos';\nstart();",
+  ])('finds the call of a function in %s', async (main) => {
+    await put({
+      'package.json': web(),
+      'src/argos.ts':
+        "import { init } from '@argos/browser';\nexport function start() {\n  init({});\n}",
+      'src/main.ts': main,
+    });
+    expect(await ids('ok')).toContain('browser-init');
+  });
+
   it('finds a file through baseUrl, and one of a package kept inside the app', async () => {
     const text = "import { init } from '@argos/browser';\ninit({});";
     await put({

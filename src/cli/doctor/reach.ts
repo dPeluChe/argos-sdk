@@ -121,13 +121,27 @@ function holder(app: App, source: Source, offset: number): string | undefined {
   return exported.test(source.masked) ? undefined : name;
 }
 
+/** Uses of a function in another file: imported there, or called as a member of its module. */
+function borrowed(app: App, file: Source, name: string): number[] {
+  if (!file.text.includes(name)) return [];
+  const word = `(?<![\\w$])${quoted(name)}(?![\\w$])`;
+  // The clause can come from import, from require() or from the module an import() gives.
+  const given = new RegExp(
+    `\\bimport\\b[^;'"]*${word}[^;'"]*\\bfrom\\b|\\{[^{}]*${word}[^{}]*\\}\\s*(?:=\\s*(?:await|require)\\b|\\)\\s*=>)`,
+  );
+  // Nuxt imports what a composable exports without saying so.
+  if ('nuxt' in app.deps || given.test(file.masked)) return sites(file, name);
+  const member = new RegExp(`\\.\\s*${quoted(name)}\\s*(?:\\?\\.\\s*)?\\(`, 'g');
+  return [...file.masked.matchAll(member)].map(({ index }) => index);
+}
+
 /** The function around a place when no chain of callers leaves the functions of the repo. */
 function unreached(app: App, source: Source, offset: number): string | undefined {
   const first = holder(app, source, offset);
   if (first === undefined) return undefined;
-  // It grows while it is walked: each caller is looked at once.
-  const waiting = new Set([first]);
-  for (const name of waiting) {
+  // It grows while it is walked: each function of each file is looked at once.
+  const waiting = new Map([[`${source.path} ${first}`, { home: source, name: first }]]);
+  for (const { home, name } of waiting.values()) {
     const word = new RegExp(
       `(?<![\\w$])(?<!\\b(?:function|const|let)\\s+)${quoted(name)}(?![\\w$])`,
     );
@@ -136,10 +150,10 @@ function unreached(app: App, source: Source, offset: number): string | undefined
         if (word.test(file.text)) return undefined;
         continue;
       }
-      for (const at of sites(file, name)) {
+      for (const at of file === home ? sites(file, name) : borrowed(app, file, name)) {
         const caller = holder(app, file, at);
         if (caller === undefined) return undefined;
-        waiting.add(caller);
+        waiting.set(`${file.path} ${caller}`, { home: file, name: caller });
       }
     }
   }
@@ -150,7 +164,9 @@ function unreached(app: App, source: Source, offset: number): string | undefined
 export function idle(app: App, source: Source, offset: number): string | undefined {
   if (!isImported(app, source)) return `nothing here imports ${source.path}`;
   const name = unreached(app, source, offset);
-  return name === undefined ? undefined : `it is inside ${name}(), and nothing here calls that`;
+  return name === undefined
+    ? undefined
+    : `it is inside ${name}(), and nothing that runs calls that`;
 }
 
 /** Where notFound() of the SDK is used, also through a module that only passes it on. */
