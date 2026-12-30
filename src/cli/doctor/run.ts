@@ -49,7 +49,7 @@ const CHECKS: ((context: Context) => Finding[])[] = [
 ];
 
 /** They say something is nowhere, which a file left unread can deny. */
-const ABSENT = /^(?:browser|server|agent)-|^(?:pageviews|trace-fetch|not-found)$/;
+const ABSENT = /^(?:browser|server|agent)-|^(?:pageviews|trace-fetch|not-found|errors-visit)$/;
 
 /** Read off the redirect of the releases page: no API quota, and no token. */
 async function newestSdk(io: Io): Promise<string | undefined> {

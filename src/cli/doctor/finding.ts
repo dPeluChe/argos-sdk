@@ -33,6 +33,7 @@ export const IDS = new Set([
   'errors-visit',
   'maps-build',
   'maps-public',
+  'maps-release',
   'maps-server',
   'maps-upload',
   'not-found',

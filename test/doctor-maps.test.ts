@@ -10,9 +10,11 @@ function check(
   deps: string[],
   build: Record<string, string>,
   sentry = '@sentry/browser',
-  { label = '.', home = '.', script = 'vite build' } = {},
+  { label = '.', home = '.', script = 'vite build', release = 'r' } = {},
 ) {
-  const sources = [file('src/a.ts', `import * as S from '${sentry}';\nS.init({ dsn });`)];
+  const sources = [
+    file('src/a.ts', `import * as S from '${sentry}';\nS.init({ dsn, release: ${release} });`),
+  ];
   const app: App = {
     dir: '/x',
     label,
@@ -85,6 +87,27 @@ describe('source maps', () => {
     const start = performance.now();
     check(['vite'], { 'scripts/a.js': 'a.map(function(b){rm});'.repeat(20_000) });
     expect(performance.now() - start).toBeLessThan(5000);
+  });
+
+  it.each([
+    ['--release `web@${sha}`', '`web@${v}`', false],
+    ['--release `other@${sha}`', '`web@${v}`', true],
+    ['--release "other@$V" \\\n  dist', "'web@1'", true],
+    ['--release "$R"', "'web@1'", false],
+    ['--release "other@$V"', 'env.RELEASE', false],
+    ['dist', "'web@1'", false],
+  ])('compares the upload %s with the release %s', (flag, release, differs) => {
+    const build = { 'vite.config.ts': VITE, 'deploy.sh': `argos-sourcemaps upload ${flag}` };
+    const found = check(['vite'], build, undefined, { release });
+    expect(found.includes('check maps-release')).toBe(differs);
+  });
+
+  it('reads the release of an upload started from JavaScript', () => {
+    const script = "spawnSync('npx', ['argos-sourcemaps', 'upload', '--release', `other@${sha}`]);";
+    const build = { 'vite.config.ts': VITE, 'scripts/up.mjs': script };
+    expect(check(['vite'], build, undefined, { release: "'web@1'" })).toContain(
+      'check maps-release',
+    );
   });
 
   it('does not vouch for an upload that nothing runs', () => {

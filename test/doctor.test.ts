@@ -336,6 +336,45 @@ describe('argos doctor', () => {
     expect(await level(`const R = 'web@1';\n${releases('R', "'web@1'")}`)).toBeUndefined();
   });
 
+  it('follows a release imported under another name', async () => {
+    const errors = `
+import * as Sentry from '@sentry/browser';
+import { argosBeforeSend } from '@argos/browser';
+import { RELEASE as APP_RELEASE } from './argos';
+const RELEASE = 'mine';
+Sentry.init({ dsn, release: APP_RELEASE, environment, beforeSend: argosBeforeSend });`;
+    const visits = (release: string): string => `
+import { init, instrumentFetch } from '@argos/browser';
+import './errors';
+export const RELEASE = ${release};
+init({ dsn, release: 'web@1', environment, autoPageviews: true });
+instrumentFetch();`;
+    const differs = async (release: string): Promise<boolean> => {
+      await put({
+        'package.json': web(),
+        'src/argos.ts': visits(release),
+        'src/errors.ts': errors,
+      });
+      return (await ids('todo')).includes('release-differs');
+    };
+    expect(await differs("'web@1'")).toBe(false);
+    expect(await differs("'web@2'")).toBe(true);
+  });
+
+  it('wants argosBeforeSend when no file of the repo names it', async () => {
+    const own = WIRED.replace('argosBeforeSend, ', '').replace(
+      'beforeSend: argosBeforeSend',
+      'beforeSend(event) { scrub(event); return event; }',
+    );
+    await put({ 'package.json': web(), 'src/argos.ts': own });
+    expect(await ids('todo')).toEqual(['errors-visit']);
+    await put({
+      'src/scrub.ts':
+        "import { argosBeforeSend as b } from '@argos/browser';\nexport const scrub = (e) => b(e);",
+    });
+    expect(await ids('check')).toEqual(['errors-visit-unseen']);
+  });
+
   it('does not ask an app that only talks to Convex to mark its requests', async () => {
     const bare = WIRED.replace('instrumentFetch();', '').replace(', instrumentFetch', '');
     await put({ 'package.json': web({ convex: '1' }), 'src/argos.ts': bare });

@@ -139,6 +139,25 @@ export function stateOf(options: Options[], key: string): State {
   return options.some((o) => o.open && !o.keys.has(key)) ? 'unknown' : 'off';
 }
 
+/** The text of a release, following a constant to where the app writes it; none if it is lost. */
+export function releaseOf(app: App, { keys, source }: Options): string | undefined {
+  const plain = (text: string | undefined): string | undefined =>
+    text?.trim().replace(/!$|\s+as\s+\w+$/, '');
+  const value = plain(keys.get('release'));
+  if (value === undefined || !/^[\w$]+$/.test(value)) return value;
+  const alias = new RegExp(`([\\w$]+)\\s+as\\s+${quoted(value)}(?![\\w$])`).exec(source.bare)?.[1];
+  const name = alias ?? value;
+  const constant = new RegExp(`\\bconst\\s+${quoted(name)}\\s*(?::[^=]*)?=\\s*([^;\\n]+)`);
+  const read = (file: Source): string | undefined =>
+    file.text.includes(name) ? plain(constant.exec(file.bare)?.[1]) : undefined;
+  const own = alias === undefined ? read(source) : undefined;
+  if (own !== undefined) return own;
+  const found = new Set(app.sources.filter((file) => file !== source).map(read));
+  found.delete(undefined);
+  // Two constants of one name: which one it imports is not known here.
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
 /** Matches of a pattern outside comments, in a script, a Dockerfile, a workflow or a config. */
 export function configured(
   files: Source[],

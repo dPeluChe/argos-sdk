@@ -5,6 +5,7 @@ import {
   idle,
   importsFrom,
   nextFolders,
+  releaseOf,
   stateOf,
   uses,
   type Facts,
@@ -66,21 +67,9 @@ function everywhere(
   };
 }
 
-/** The text of a release, following a constant to where the app writes it; none if it is lost. */
-function textOf(app: App, { keys, source }: Options): string | undefined {
-  const value = keys.get('release')?.replace(/!$|\s+as\s+\w+$/, '');
-  if (value === undefined || !/^[\w$]+$/.test(value)) return value;
-  const constant = new RegExp(`\\bconst\\s+${quoted(value)}\\s*(?::[^=]*)?=\\s*([^;\\n]+)`);
-  for (const file of [source, ...app.sources]) {
-    const found = file.text.includes(value) ? constant.exec(file.bare)?.[1] : undefined;
-    if (found !== undefined) return found.trim().replace(/!$|\s+as\s+\w+$/, '');
-  }
-  return undefined;
-}
-
 /** The page sends its events with one init and its errors with another. */
 function sameRelease(app: App, calls: Options[]): Finding[] {
-  const texts = calls.map((call) => textOf(app, call)).filter((text) => text !== undefined);
+  const texts = calls.map((call) => releaseOf(app, call)).filter((text) => text !== undefined);
   const different = new Set(texts.map((text) => text.replace(/['"`]/g, '"')));
   if (different.size < 2) return [];
   const written = texts.every((text) => /^(['"`])[^$]*\1$/.test(text));
@@ -101,7 +90,10 @@ function hooked(app: App, call: Options): State {
   const value = call.keys.get('beforeSend');
   if (value === undefined) return call.open ? 'unknown' : 'off';
   const local = importsFrom(app, SDK).map((entry) => entry.names.get('argosBeforeSend'));
-  if (['argosBeforeSend', ...local].some((name) => name && value.includes(name))) return 'on';
+  const ours = ['argosBeforeSend', ...local].filter((name) => name !== undefined).map(quoted);
+  if (new RegExp(`(?<![\\w$])(?:${ours.join('|')})(?![\\w$])`).test(value)) return 'on';
+  // Named nowhere in the repo, no hook of its own can be calling it.
+  if (!app.sources.some((file) => file.bare.includes('argosBeforeSend'))) return 'off';
   // A hook written here that calls nothing cannot be calling ours.
   return /=>|function/.test(value) &&
     !/[\w$]\s*\(/.test(value.replace(/^\S*function\s*\w*\s*\(/, ''))

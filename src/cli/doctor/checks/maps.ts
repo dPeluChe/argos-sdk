@@ -1,4 +1,4 @@
-import { configured, factsOf, isCode } from '../facts.js';
+import { configured, factsOf, isCode, releaseOf, type Facts } from '../facts.js';
 import { at, ok, type Context, type Finding } from '../finding.js';
 import type { App } from '../repo.js';
 import { quoted, type Source } from '../source.js';
@@ -117,6 +117,32 @@ function isRun(app: App, file: Source, offset: number, seen = new Set<string>())
   );
 }
 
+/** Maps uploaded as other@1 serve no error of web@1. Only names written in both places compare. */
+function releaseName(app: App, facts: Facts, uploads: ReturnType<typeof configured>): Finding[] {
+  const nameOf = (text: string | undefined): string | undefined =>
+    /^['"`]([\w./-]+@)/.exec(text ?? '')?.[1];
+  const calls = [...facts.init, ...facts.sentryBrowser];
+  const names = new Set(calls.map((call) => nameOf(releaseOf(app, call))));
+  names.delete(undefined);
+  if (names.size === 0) return [];
+  const wrong = uploads.flatMap(({ source, match, where }) => {
+    const after = source.text.slice(match.index, match.index + 400);
+    const name = /--release\b['"`,=\s\\]*([\w./-]+@)/.exec(after)?.[1];
+    return name === undefined || names.has(name) ? [] : [{ name, where }];
+  });
+  if (wrong.length === 0) return [];
+  return [
+    {
+      id: 'maps-release',
+      level: 'check',
+      title: 'Upload the source maps under the release that init() gives',
+      why: `The upload says ${wrong[0].name} and the app says ${[...names].join(', ')}: maps of another release are never used.`,
+      where: [...wrong.map((upload) => upload.where), ...calls.map(at)],
+      readme: 'source-maps',
+    },
+  ];
+}
+
 export function mapChecks({ app }: Context): Finding[] {
   const facts = factsOf(app);
   const bundled = Object.keys(app.deps).some((name) => BUNDLER.test(name));
@@ -165,6 +191,7 @@ export function mapChecks({ app }: Context): Finding[] {
       readme: 'source-maps',
     });
   }
+  findings.push(...releaseName(app, facts, uploads));
   if (how === 'no' || how === 'unsure') return findings;
   const run = uploads.find(({ source, match }) => isRun(app, source, match.index));
   if (run !== undefined) {
