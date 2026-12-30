@@ -301,7 +301,8 @@ instrumentFetch();`;
       'package.json': manifest({ '@argos/browser': 'github:dPeluChe/argos-sdk#v0.18.0' }),
       'node_modules/@argos/browser/package.json': sdk('0.17.1'),
     });
-    expect(await ids('todo')).toEqual(['sdk-installed', 'sdk-version']);
+    expect(await ids('todo')).toEqual(['sdk-source', 'sdk-installed']);
+    expect((await report('0.19.0')).apps[0].findings.map((f) => f.id)).toContain('sdk-version');
     await put({ 'node_modules/@argos/browser/package.json': sdk('0.18.0') });
     expect(await ids('todo')).toEqual(['sdk-source']);
   });
