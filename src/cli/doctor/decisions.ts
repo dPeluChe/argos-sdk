@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { compareVersions } from '../../heartbeat.js';
 import { CHANGES, RULES, type Half } from './catalog.js';
 import { isOption } from './checks/options.js';
-import { IDS, type Finding } from './finding.js';
+import { ALL_UNSEEN, IDS, UNSEEN, type Finding } from './finding.js';
 import { SDK, read, type App } from './repo.js';
 
 export const FILE = '.argos.json';
@@ -79,7 +79,9 @@ export function settle(
   findings: Finding[],
   { skip, broken }: Decisions,
 ): { left: Finding[]; skipped: { id: string; reason: string }[] } {
-  const skipped = findings.filter((f) => f.level !== 'ok' && skip.has(f.id));
+  const reasonOf = (id: string): string | undefined =>
+    skip.get(id) ?? (id.endsWith(UNSEEN) ? skip.get(ALL_UNSEEN) : undefined);
+  const skipped = findings.filter((f) => f.level !== 'ok' && reasonOf(f.id) !== undefined);
   const left = findings
     .filter((f) => !skipped.includes(f))
     .map((f) => (f.where === undefined ? f : { ...f, where: [...new Set(f.where)] }));
@@ -91,7 +93,9 @@ export function settle(
       fix: '{ "reviewed": "<version>", "skip": { "<id>": "<why not>" } }',
     });
   }
-  const unknown = [...skip.keys()].filter((id) => !IDS.has(id) && !isOption(id));
+  const unknown = [...skip.keys()].filter(
+    (id) => !IDS.has(id.replace(/-unseen$/, '')) && !isOption(id),
+  );
   if (unknown.length > 0) {
     left.push({
       id: 'argos-json',
@@ -100,5 +104,5 @@ export function settle(
       why: 'The ids are the ones in brackets in this report.',
     });
   }
-  return { left, skipped: skipped.map(({ id }) => ({ id, reason: skip.get(id) ?? '' })) };
+  return { left, skipped: skipped.map(({ id }) => ({ id, reason: reasonOf(id) ?? '' })) };
 }

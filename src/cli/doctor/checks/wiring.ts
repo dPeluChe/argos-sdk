@@ -10,20 +10,25 @@ import {
   type Facts,
   type State,
 } from '../facts.js';
-import { at, ok, type Context, type Finding } from '../finding.js';
+import { UNSEEN, at, ok, type Context, type Finding } from '../finding.js';
 import { SDK, type App } from '../repo.js';
 import { appears, lineOf, mentions, quoted, type Options } from '../source.js';
 
 type Missing = Omit<Finding, 'level'> & { level?: Finding['level'] };
 
-/** ok when on, the finding when off; what cannot be told is collected for one single check. */
-function judge(state: State, title: string, missing: Missing, unknown: string[]): Finding[] {
+/** ok when on, the finding when off; a doubt has an id of its own, so a no to it hides no more. */
+function judge(state: State, title: string, missing: Missing, calls: Options[]): Finding[] {
   if (state === 'on') return [ok(missing.id, title)];
-  if (state === 'unknown') {
-    unknown.push(title);
-    return [];
-  }
-  return [{ level: 'todo', ...missing }];
+  if (state === 'off') return [{ level: 'todo', ...missing }];
+  return [
+    {
+      id: `${missing.id}${UNSEEN}`,
+      level: 'check',
+      title: `Confirm by hand: ${title}`,
+      why: 'It comes from a variable, a spread or another module, which this command does not follow.',
+      where: calls.map(at),
+    },
+  ];
 }
 
 /** The first that settles it: one yes is enough, and a doubt weighs more than a no. */
@@ -48,10 +53,17 @@ function notFoundPage(app: App, next: boolean): string {
 }
 
 /** Every call must set it: Sentry and the SDK each send their own. */
-function everywhere(calls: Options[], key: string): { state: State; lacking: Options[] } {
+function everywhere(
+  calls: Options[],
+  key: string,
+): { state: State; lacking: Options[]; unseen: Options[] } {
   const lacking = calls.filter((call) => stateOf([call], key) === 'off');
-  if (lacking.length > 0) return { state: 'off', lacking };
-  return { state: calls.some((c) => stateOf([c], key) === 'unknown') ? 'unknown' : 'on', lacking };
+  const unseen = calls.filter((call) => stateOf([call], key) === 'unknown');
+  return {
+    state: lacking.length > 0 ? 'off' : unseen.length > 0 ? 'unknown' : 'on',
+    lacking,
+    unseen,
+  };
 }
 
 /** The text of a release, following a constant to where the app writes it; none if it is lost. */
@@ -119,7 +131,7 @@ function running(app: App, calls: Options[], { id, title, doubt, why, readme }: 
   };
 }
 
-function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
+function browser(app: App, facts: Facts): Finding[] {
   const { init, sentryBrowser: sentry } = facts;
   const where = init.map(at);
   const errors = sentry.map(at);
@@ -169,7 +181,7 @@ function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
         fix: 'autoPageviews: true in init()',
         readme: 'automatic-pageviews',
       },
-      unknown,
+      init,
     ),
   );
   if (traced !== 'off' || !socket) {
@@ -188,23 +200,25 @@ function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
           fix: "instrumentFetch(), or instrumentFetch({ origins: ['https://api.example.com'] }) for an API on another host, whose CORS must allow traceparent and baggage",
           readme: 'instrumentfetch-options',
         },
-        unknown,
+        init,
       ),
     );
   }
   if (facts.router) {
+    const reported = calls(app, SDK, 'notFound').map(at);
     findings.push(
       ...judge(
         uses(app, SDK, 'notFound'),
-        'the 404 page reports itself',
+        `notFound() is called${reported.length > 0 ? ` (${reported.join(', ')})` : ''}; whether every unknown address gets there is not checked`,
         {
           id: 'not-found',
           title: 'Call notFound() from the 404 page',
           why: 'It shows which addresses people look for and do not find, and who links to them.',
           where: [notFoundPage(app, facts.next)],
+          fix: 'notFound() when the page mounts; notFound(path), with the address asked for, when the route redirects',
           readme: 'outbound-links-file-downloads-and-404s',
         },
-        unknown,
+        init,
       ),
     );
   }
@@ -241,7 +255,7 @@ function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
         fix: 'beforeSend: argosBeforeSend, or call argosBeforeSend(event) at the end of your own hook',
         readme: recipe,
       },
-      unknown,
+      sentry,
     ),
   );
   return findings;
@@ -249,9 +263,8 @@ function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
 
 export function wiringChecks({ app }: Context): Finding[] {
   const facts = factsOf(app);
-  const unknown: string[] = [];
   const findings: Finding[] = [];
-  if (facts.web && SDK in app.deps) findings.push(...browser(app, facts, unknown));
+  if (facts.web && SDK in app.deps) findings.push(...browser(app, facts));
 
   const all = [
     ...facts.init,
@@ -287,7 +300,7 @@ export function wiringChecks({ app }: Context): Finding[] {
           fix: 'release: "<app>@<version or commit>", from the variable the build already has',
           readme: 'quick-start',
         },
-        unknown,
+        named.unseen,
       ),
     );
     const placed = everywhere(all, 'environment');
@@ -302,18 +315,9 @@ export function wiringChecks({ app }: Context): Finding[] {
           where: placed.lacking.map(at),
           readme: 'init-options',
         },
-        unknown,
+        placed.unseen,
       ),
     );
-  }
-  if (unknown.length > 0) {
-    findings.push({
-      id: 'options-elsewhere',
-      level: 'check',
-      title: `Confirm by hand: ${unknown.join('; ')}`,
-      why: 'They come from a variable, a spread or another module, which this command does not follow.',
-      where: all.map(at),
-    });
   }
   return findings;
 }

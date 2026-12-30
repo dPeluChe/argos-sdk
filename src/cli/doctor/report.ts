@@ -85,10 +85,16 @@ export function render(report: Report): string[] {
   if (apps.some((a) => a.findings.some((f) => f.level === 'todo'))) {
     lines.push('', 'Apply the steps in order, one app at a time, and run this command again.');
   }
+  if (apps.some((a) => a.reviewed !== version)) {
+    lines.push(
+      '',
+      `When done, write ${FILE} next to the package.json of each app, so the next run shows only what`,
+      `is new: { "reviewed": "${version}", "skip": { "<id in brackets>": "<why not>" } }`,
+    );
+  } else if (apps.some((a) => a.findings.some((f) => f.level !== 'ok' && f.level !== 'todo'))) {
+    lines.push('', `What was looked at and is fine goes in the "skip" of ${FILE}, by its id.`);
+  }
   lines.push(
-    '',
-    `When done, write ${FILE} next to the package.json of each app, so the next run shows only what`,
-    `is new: { "reviewed": "${version}", "skip": { "<id in brackets>": "<why not>" } }`,
     '',
     'This reads code, not production. After the deploy, confirm with argos_setup_check (Argos MCP)',
     'that events, release and source maps arrive.',

@@ -52,7 +52,7 @@ export function uses(app: App, module: string, ...names: string[]): State {
 const ENTRY =
   /(?:^|\/)(?:(?:main|index|app|_app|_layout|application|sentry\.client\.config|client|root|layout|page|template|providers?)\.\w+|(?:\+|instrumentation|hooks\.|gatsby-|entry[.-])[^/]*|(?:plugins|pages|routes|boot|middleware)\/.*|[^/]*\.(?:vue|svelte|astro|html))$/i;
 /** A template names a function inside a string, which the mask hides. */
-const TEMPLATE = /\.(?:vue|svelte|astro|html)$/;
+export const TEMPLATE = /\.(?:vue|svelte|astro|html)$/;
 /** Called by the framework, wherever they are. */
 const HOOKS = /^(?:load|loader|clientLoader|register|setup|bootstrap|onClientEntry)$/;
 

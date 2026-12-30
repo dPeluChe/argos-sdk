@@ -116,7 +116,7 @@ describe('argos doctor', () => {
     [
       'the hook is a function from elsewhere',
       WIRED.replace('beforeSend: argosBeforeSend', 'beforeSend: scrub'),
-      'options-elsewhere',
+      'errors-visit-unseen',
     ],
     [
       'JSX text hides a call through the namespace',
@@ -217,9 +217,18 @@ describe('argos doctor', () => {
       'src/argos.ts': WIRED.replaceAll('release, environment', '...config'),
     });
     expect(await ids('todo')).toEqual([]);
+    expect(await ids('check')).toEqual(['release-unseen', 'environment-unseen']);
     const { text } = await doctor();
-    expect(text).toContain('Confirm by hand: events name their release; events name their env');
+    expect(text).toContain('Confirm by hand: events name their release  [release-unseen]');
     expect(text).toContain('src/argos.ts:4, src/argos.ts:6');
+    expect(text).toContain('When done, write .argos.json');
+    const skip = { 'release-unseen': 'same constant' };
+    const { version } = await report();
+    await put({ '.argos.json': JSON.stringify({ reviewed: version, skip }) });
+    expect(await ids('check')).toEqual(['environment-unseen']);
+    const again = (await doctor()).text;
+    expect(again).not.toContain('When done, write');
+    expect(again).toContain('goes in the "skip" of .argos.json');
   });
 
   it('points at the route that catches a 404', async () => {

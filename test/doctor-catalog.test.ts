@@ -41,12 +41,13 @@ describe('optionChecks', () => {
   const check = (target: App) => optionChecks({ app: target, newest: undefined });
 
   it('offers what is off, and only of the half in use', () => {
-    const offered = check(browser('{ dsn, autoClicks: true }')).filter((f) => f.level !== 'ok');
+    const offered = check(browser('{ dsn, autoClicks: true }')).filter(
+      (f) => f.level === 'optional',
+    );
     const expected = Object.entries(OPTIONS)
       .filter(([name, option]) => option?.half === 'browser' && name !== 'autoClicks')
       .map(([name]) => idOf(name));
     expect(offered.map((f) => f.id)).toEqual(expected);
-    expect(new Set(offered.map((f) => f.level))).toEqual(new Set(['optional']));
   });
 
   it('offers a server its own', () => {
@@ -54,8 +55,26 @@ describe('optionChecks', () => {
     expect(check(server).map((f) => f.id)).toEqual(['heartbeat-interval', 'probes']);
   });
 
-  it('does not guess behind a spread', () => {
-    expect(check(browser('{ ...config }'))).toEqual([]);
+  it('offers what a spread hides, and says it may be on', () => {
+    const offered = check(browser('{ ...config, autoOutbound: true }'));
+    expect(offered.map((f) => f.id)).toContain('auto-frustration');
+    expect(offered.map((f) => f.id)).not.toContain('auto-outbound');
+    const hidden = offered.filter((f) => f.level !== 'ok');
+    expect(hidden.every((f) => f.why?.includes('may already be on'))).toBe(true);
+  });
+
+  it('says that autoClicks counts nothing until an element is marked', () => {
+    const plain = browser('{ dsn, autoClicks: true }');
+    expect(check(plain).find((f) => f.id === 'clicks-unmarked')?.level).toBe('check');
+    const told = (path: string, text: string) =>
+      check({ ...plain, sources: [...plain.sources, sourceOf(path, text)] })
+        .map((f) => f.id)
+        .includes('clicks-unmarked');
+    expect(told('b.tsx', '<button data-argos-event="buy">Buy</button>')).toBe(false);
+    expect(told('b.ts', "el.setAttribute('data-argos-event', 'buy');")).toBe(false);
+    expect(told('b.vue', '<template><a data-argos-event="buy" /></template>')).toBe(false);
+    expect(told('b.ts', "const help = 'Mark it with data-argos-event';")).toBe(true);
+    expect(check(browser('{ dsn }')).map((f) => f.id)).not.toContain('clicks-unmarked');
   });
 });
 
@@ -94,6 +113,15 @@ describe('decisions', () => {
     expect(left).toMatchObject([{ id: 'argos-json', level: 'todo' }]);
     expect(left[0].title).toContain('auto-outbund');
     expect(left[0].title).not.toContain('maps-build');
+  });
+
+  it('tells a doubt from what is missing', async () => {
+    const both = [finding('release-unseen', 'check'), finding('release', 'todo')];
+    const left = async (id: string) =>
+      settle(both, await read(`{ "skip": { "${id}": "seen" } }`)).left.map((f) => f.id);
+    expect(await left('release-unseen')).toEqual(['release']);
+    expect(await left('options-elsewhere')).toEqual(['release']);
+    expect(await left('relase-unseen')).toContain('argos-json');
   });
 
   it('knows every id the checks use', async () => {
