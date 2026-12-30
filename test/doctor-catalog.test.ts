@@ -73,7 +73,11 @@ describe('optionChecks', () => {
     expect(told('b.tsx', '<button data-argos-event="buy">Buy</button>')).toBe(false);
     expect(told('b.ts', "el.setAttribute('data-argos-event', 'buy');")).toBe(false);
     expect(told('b.vue', '<template><a data-argos-event="buy" /></template>')).toBe(false);
+    expect(told('b.ts', 'const t = `<a data-argos-event="buy">`;')).toBe(false);
+    expect(told('b.ts', "const host = { '[attr.data-argos-event]': 'name' };")).toBe(false);
+    expect(told('b.tsx', '<p>Don\'t wait, <a data-argos-event="buy">buy</a></p>')).toBe(false);
     expect(told('b.ts', "const help = 'Mark it with data-argos-event';")).toBe(true);
+    expect(told('b.tsx', '<a data-argos-event-plan="pro" />')).toBe(true);
     expect(check(browser('{ dsn }')).map((f) => f.id)).not.toContain('clicks-unmarked');
   });
 });
@@ -122,6 +126,7 @@ describe('decisions', () => {
     expect(await left('release-unseen')).toEqual(['release']);
     expect(await left('options-elsewhere')).toEqual(['release']);
     expect(await left('relase-unseen')).toContain('argos-json');
+    expect(await left('maps-upload-unseen')).toContain('argos-json');
   });
 
   it('knows every id the checks use', async () => {

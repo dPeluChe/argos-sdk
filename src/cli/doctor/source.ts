@@ -359,6 +359,8 @@ export function mentions({ source, names, namespace }: Import, name: string): bo
  * Read from the last line that starts at the margin, so an odd quote cannot unbalance it.
  */
 export function functionAround({ masked }: Source, offset: number): string | undefined {
+  // At the margin, it is in none.
+  if (offset === 0 || masked[offset - 1] === '\n') return undefined;
   const line = masked
     .slice(0, offset)
     .split('\n')

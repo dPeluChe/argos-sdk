@@ -32,7 +32,10 @@ export async function readDecisions(dir: string): Promise<Decisions> {
   if (typeof reviewed === 'string') decisions.reviewed = /^v?(\d+\.\d+\.\d+)$/.exec(reviewed)?.[1];
   if (isRecord(skip)) {
     for (const [id, reason] of Object.entries(skip)) {
-      decisions.skip.set(id, typeof reason === 'string' ? reason : '(no reason given)');
+      decisions.skip.set(
+        id,
+        typeof reason === 'string' && reason.trim() ? reason : '(no reason given)',
+      );
     }
   }
   decisions.broken =
@@ -93,9 +96,7 @@ export function settle(
       fix: '{ "reviewed": "<version>", "skip": { "<id>": "<why not>" } }',
     });
   }
-  const unknown = [...skip.keys()].filter(
-    (id) => !IDS.has(id.replace(/-unseen$/, '')) && !isOption(id),
-  );
+  const unknown = [...skip.keys()].filter((id) => !IDS.has(id) && !isOption(id));
   if (unknown.length > 0) {
     left.push({
       id: 'argos-json',

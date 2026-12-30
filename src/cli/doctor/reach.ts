@@ -1,0 +1,138 @@
+import { posix } from 'node:path';
+import { calls, configured, dependsOn, importsFrom } from './facts.js';
+import { SDK, type App } from './repo.js';
+import { functionAround, quoted, type Options, type Source } from './source.js';
+
+/** Files a framework, a page or a bundler loads by their name. */
+const ENTRY =
+  /(?:^|\/)(?:(?:main|index|app|_app|_layout|application|sentry\.client\.config|client|root|layout|page|template|providers?|not-found|404|(?:_|global-)?error)\.\w+|(?:\+|instrumentation|hooks\.|gatsby-|entry[.-])[^/]*|[^/]*\.(?:vue|svelte|astro|html))$/i;
+/** Those whose exports a framework calls; an index or a main only runs. */
+const CALLED =
+  /(?:^|\/)(?:(?:_app|_layout|root|layout|page|template)\.\w+|(?:\+|instrumentation|hooks\.|gatsby-|entry[.-]|middleware)[^/]*)$/;
+/** And by their folder, which in a plain Vite app is only a folder. */
+const ROUTED = /(?:^|\/)(?:app|plugins|pages|routes|boot|middleware)\/.*$/;
+const ROUTES_BY_FILE =
+  /^(?:next|nuxt|astro|gatsby|quasar|vike|vite-plugin-(?:pages|ssr)|unplugin-vue-router|expo-router|@sveltejs\/kit|@(?:remix-run|react-router|redwoodjs|analogjs)\/.*|@tanstack\/.*(?:router|start).*)$/;
+/** A template names a function inside a string, which the mask hides. */
+const TEMPLATE = /\.(?:vue|svelte|astro|html)$/;
+/** Called by the framework, wherever they are. */
+const HOOKS = /^(?:load|loader|clientLoader|register|setup|bootstrap|onClientEntry)$/;
+/** Types are gone when the code runs. */
+const TYPES =
+  /\b(?:import|export)\s+type\s+(?!from\b)[^;'"`]*?\bfrom\s*(['"])[^'"\n]*\1|\btypeof\s+import\s*\([^)]*\)/g;
+const CLAUSE = /\b(?:import|export)\s*(?:type\s*)?\{[^{}]*\}/g;
+/** Tailwind names folders to read their classes, not to run them. */
+const CONFIG = /\.config\.\w+$/;
+const MAX_DEPTH = 5;
+
+const bare = (path: string): string => path.replace(/\.\w+$/, '');
+
+const isRouted = (app: App, path: string): boolean =>
+  ROUTED.test(path) && dependsOn(app, ROUTES_BY_FILE);
+const isEntry = (app: App, path: string): boolean => ENTRY.test(path) || isRouted(app, path);
+
+/** Whether a text written in one file can be the address of another, with or without extension. */
+function names(spec: string, from: string, path: string): boolean {
+  const target = bare(path);
+  const said = spec.replace(/\?.*$/, '');
+  const same = (test: (text: string) => boolean): boolean => test(said) || test(bare(said));
+  if (/^\.\.?\//.test(said)) {
+    const base = posix.dirname(from);
+    return same((text) => posix.join(base, text) === target);
+  }
+  // An alias, a base folder or a script tag: the end of the path has to be the same.
+  const tail = (text: string): boolean => `/${target}`.endsWith(`/${text}`);
+  return same((text) => tail(text.replace(/^\//, '')) || tail(text.replace(/^[^/]*\//, '')));
+}
+
+function isImported(app: App, { path }: Source): boolean {
+  // A shared package is loaded by its own name, and the app depends on it.
+  const shared = app.label !== '.' && !path.startsWith(`${app.label}/`);
+  if (shared || path.startsWith('../') || isEntry(app, path)) return true;
+  const name = posix.basename(bare(path));
+  const file = quoted(name);
+  const written = new RegExp(
+    `(\\b(?:from|import|require)\\b[\\s(]*)?['"\`]([^'"\`\\s]*(?<![\\w.-])${file}(?:\\.\\w+)?(?:\\?[^'"\`\\s]*)?)['"\`]`,
+    'g',
+  );
+  const folder = quoted(path.split('/').at(-2) ?? '');
+  // import.meta.glob and the like load a folder without naming its files.
+  const glob = new RegExp(`(?<![\\w.-])${folder}/(?:\\*|\\$\\{)`);
+  const built = new RegExp(`[\\w@./-]*(?<![\\w.-])${file}\\.\\w+(?![\\w-])`, 'g');
+  return (
+    app.sources.some((source) => {
+      if (source.path === path) return false;
+      if (folder !== '' && !CONFIG.test(source.path) && glob.test(source.text)) return true;
+      if (!source.text.includes(name)) return false;
+      return [...source.bare.replace(TYPES, '').matchAll(written)].some(
+        // A lone word is an address only where something is imported.
+        ([, imports, spec]) => (imports || /[/.]/.test(spec)) && names(spec, source.path, path),
+      );
+    }) ||
+    configured(app.build, built).some(({ match }) =>
+      names(match[0].replace(/^(?:\.\/)+/, ''), '', path),
+    )
+  );
+}
+
+/** Every place that uses a name, clauses of import and export and its declaration aside. */
+function sites(source: Source, name: string): number[] {
+  if (!source.text.includes(name)) return [];
+  // Under another name it cannot be told apart, so it counts as used.
+  const text = source.masked.replace(CLAUSE, (clause) =>
+    /\bas\b/.test(clause) ? clause : ' '.repeat(clause.length),
+  );
+  const word = new RegExp(`(?<![\\w$])${quoted(name)}(?![\\w$])`, 'g');
+  return [...text.matchAll(word)]
+    .map(({ index }) => index)
+    .filter(
+      (at) => !/\b(?:function\s*\*?|const|let|var)\s+$/.test(text.slice(Math.max(0, at - 20), at)),
+    );
+}
+
+/** The function around a place that nothing reaches, if there is one. */
+function unreached(
+  app: App,
+  source: Source,
+  offset: number,
+  seen: readonly string[] = [],
+): string | undefined {
+  const name = functionAround(source, offset);
+  if (name === undefined || HOOKS.test(name) || seen.length >= MAX_DEPTH) return undefined;
+  if (seen.includes(name)) return name;
+  const exported = new RegExp(`\\bexport\\s[^\\n;=(]*(?<![\\w$])${quoted(name)}(?![\\w$])`);
+  const called = CALLED.test(source.path) || isRouted(app, source.path);
+  if (called && exported.test(source.masked)) return undefined;
+  const inTemplate = new RegExp(`(?<![\\w$])${quoted(name)}(?![\\w$])`, 'g');
+  const reached = app.sources.some((file) => {
+    if (TEMPLATE.test(file.path)) {
+      return (file.text.match(inTemplate)?.length ?? 0) > (file === source ? 1 : 0);
+    }
+    return sites(file, name).some((at) => unreached(app, file, at, [...seen, name]) === undefined);
+  });
+  return reached ? undefined : name;
+}
+
+/** Why a call may never run: nothing imports its file, or nothing calls its function. */
+export function idle(app: App, source: Source, offset: number): string | undefined {
+  if (!isImported(app, source)) return `nothing here imports ${source.path}`;
+  const name = unreached(app, source, offset);
+  return name === undefined ? undefined : `it is inside ${name}(), and nothing here calls that`;
+}
+
+/** Where notFound() of the SDK is used, also through a module that only passes it on. */
+export function notFoundUses(app: App): Pick<Options, 'source' | 'offset'>[] {
+  const direct = calls(app, SDK, 'notFound');
+  if (direct.length > 0) return direct;
+  const locals = new Map(
+    importsFrom(app, SDK).map((entry) => [entry.source, entry.names.get('notFound')]),
+  );
+  return (
+    app.sources
+      // Next.js has a notFound() of its own, which reports nothing.
+      .filter((source) => !/\bnotFound\b[^;'"]*from\s*['"]next\//.test(source.bare))
+      .flatMap((source) =>
+        sites(source, locals.get(source) ?? 'notFound').map((offset) => ({ source, offset })),
+      )
+  );
+}

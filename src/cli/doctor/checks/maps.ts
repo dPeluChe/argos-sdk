@@ -13,7 +13,11 @@ const BUILDS =
 const SETTING =
   /(?:\b(?:sourcemap|productionBrowserSourceMaps|devtool)\b\s*[:=](?!=)|--sourcemap\b[= ]?)\s*([^,;\n]*)|[{,]\s*sourcemap\s*(?=[,}])/g;
 const UPLOAD =
-  /argos-sourcemaps|@argos\/browser\/dist\/cli\/sourcemaps|sentry-cli\b[^\n]*\bsourcemaps|\bsentry(?:Vite|Webpack|Rollup|Esbuild)Plugin\b|\bwithSentryConfig\b/g;
+  /(?:argos-sourcemaps|@argos\/browser\/dist\/cli\/sourcemaps)(?:\.js)?[\s'"`,[\]\\]*\bupload\b|sentry-cli\b[^\n]*\bsourcemaps|\bsentry(?:Vite|Webpack|Rollup|Esbuild)Plugin\b|\bwithSentryConfig\b/g;
+/** The command by name, with its `upload` out of sight or missing. */
+const NAMED = /argos-sourcemaps|@argos\/browser\/dist\/cli\/sourcemaps/g;
+/** Names a file without running it. */
+const SHOWN = /(?:^|[;&|"'`(])\s*(?:RUN\s+)?(?:echo|printf|cat|ls|chmod|COPY|ADD)\s[^;&|]*$/;
 /** `find dist -name '*.map' -delete`, `rm dist/*.map` or rimraf; a script does it in two places. */
 const REMOVES =
   /\.map\b.{0,300}-delete|\b(?:rm|rimraf)\b.{0,300}\.map\b|filesToDeleteAfterUpload|deleteSourcemapsAfterUpload/;
@@ -113,7 +117,10 @@ function isRun(app: App, file: Source, offset: number, seen = new Set<string>())
   const suffix = scripts ? '(?![\\w:.-]|"\\s*:)' : '(?:\\.\\w+)?(?![\\w-])';
   const word = new RegExp(`(?<![\\w.-])(?:${spelled})${suffix}`, 'g');
   return configured(app.build, word).some(
-    ({ source, match }) => (source !== file || scripts) && isRun(app, source, match.index, seen),
+    ({ source, match }) =>
+      (source !== file || scripts) &&
+      !SHOWN.test(source.text.slice(source.text.lastIndexOf('\n', match.index) + 1, match.index)) &&
+      isRun(app, source, match.index, seen),
   );
 }
 
@@ -143,6 +150,17 @@ function releaseName(app: App, facts: Facts, uploads: ReturnType<typeof configur
   ];
 }
 
+/** Written as one command, or put together from its name and an 'upload' somewhere else. */
+function uploadsIn(app: App): ReturnType<typeof configured> {
+  const whole = configured(app.build, UPLOAD);
+  const apart = app.build.some((file) => isCode(file) && /(['"`])upload\1/.test(file.bare));
+  if (whole.length > 0 || !apart) return whole;
+  return configured(app.build, NAMED).filter(({ source, match }) => {
+    const line = source.text.slice(source.text.lastIndexOf('\n', match.index) + 1, match.index);
+    return isCode(source) && !/\bconsole\.|\[$/.test(line);
+  });
+}
+
 export function mapChecks({ app }: Context): Finding[] {
   const facts = factsOf(app);
   const bundled = Object.keys(app.deps).some((name) => BUNDLER.test(name));
@@ -156,7 +174,7 @@ export function mapChecks({ app }: Context): Finding[] {
   }
 
   const { how, where } = emits(app);
-  const found = configured(app.build, UPLOAD);
+  const found = uploadsIn(app);
   const uploads = found.filter((upload) => isOurs(app, upload));
   // Without a build in sight, or with one we half understand, it is a question and not a fault.
   const level = builds ? 'todo' : 'check';
@@ -177,7 +195,17 @@ export function mapChecks({ app }: Context): Finding[] {
       readme: 'source-maps',
     });
   }
-  if (uploads.length === 0) {
+  const named = found.length === 0 ? configured(app.build, NAMED) : [];
+  if (named.length > 0) {
+    findings.push({
+      id: 'maps-upload',
+      level: 'check',
+      title: 'Make sure the source maps are uploaded',
+      why: 'argos-sourcemaps is named here, and its upload command is not in sight.',
+      where: named.map((entry) => entry.where),
+      readme: 'source-maps',
+    });
+  } else if (uploads.length === 0) {
     findings.push({
       id: 'maps-upload',
       level: found.length === 0 ? level : 'check',
@@ -227,7 +255,7 @@ export function mapChecks({ app }: Context): Finding[] {
 function serverMaps(app: App, where: string[]): Finding[] {
   const compiled = /"(?:build|compile)"\s*:\s*"[^"]*\b(?:tsc|tsup|esbuild|swc|rollup|ncc)\b/;
   const pkg = app.build.find((f) => compiled.test(f.text));
-  if (pkg === undefined || configured(app.build, UPLOAD).length > 0) return [];
+  if (pkg === undefined || uploadsIn(app).length > 0) return [];
   return [
     {
       id: 'maps-server',

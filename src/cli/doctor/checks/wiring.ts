@@ -2,7 +2,6 @@ import {
   calls,
   configured,
   factsOf,
-  idle,
   importsFrom,
   nextFolders,
   releaseOf,
@@ -11,14 +10,20 @@ import {
   type Facts,
   type State,
 } from '../facts.js';
+import { idle, notFoundUses } from '../reach.js';
 import { UNSEEN, at, ok, type Context, type Finding } from '../finding.js';
 import { SDK, type App } from '../repo.js';
 import { appears, lineOf, mentions, quoted, type Options } from '../source.js';
 
 type Missing = Omit<Finding, 'level'> & { level?: Finding['level'] };
 
+interface Doubt {
+  calls: Options[];
+  why?: string;
+}
+
 /** ok when on, the finding when off; a doubt has an id of its own, so a no to it hides no more. */
-function judge(state: State, title: string, missing: Missing, calls: Options[]): Finding[] {
+function judge(state: State, title: string, missing: Missing, doubt: Doubt): Finding[] {
   if (state === 'on') return [ok(missing.id, title)];
   if (state === 'off') return [{ level: 'todo', ...missing }];
   return [
@@ -26,8 +31,10 @@ function judge(state: State, title: string, missing: Missing, calls: Options[]):
       id: `${missing.id}${UNSEEN}`,
       level: 'check',
       title: `Confirm by hand: ${title}`,
-      why: 'It comes from a variable, a spread or another module, which this command does not follow.',
-      where: calls.map(at),
+      why:
+        doubt.why ??
+        'It comes from a variable, a spread or another module, which this command does not follow.',
+      where: doubt.calls.map(at),
     },
   ];
 }
@@ -111,7 +118,7 @@ interface Running {
 
 /** ok unless every call sits where nothing in the repo reaches it. */
 function running(app: App, calls: Options[], { id, title, doubt, why, readme }: Running): Finding {
-  const reasons = calls.map((call) => idle(app, call));
+  const reasons = calls.map(({ source, offset }) => idle(app, source, offset));
   if (reasons.includes(undefined)) return ok(id, title);
   return {
     id,
@@ -121,6 +128,40 @@ function running(app: App, calls: Options[], { id, title, doubt, why, readme }: 
     where: calls.map(at),
     readme,
   };
+}
+
+function notFoundChecks(app: App, facts: Facts, init: Options[]): Finding[] {
+  const readme = 'outbound-links-file-downloads-and-404s';
+  const state = uses(app, SDK, 'notFound');
+  const used = state === 'on' ? notFoundUses(app) : [];
+  const reasons = used.map(({ source, offset }) => idle(app, source, offset));
+  if (state === 'on' && !reasons.includes(undefined)) {
+    return [
+      {
+        id: 'not-found',
+        level: 'check',
+        title: 'Make sure notFound() runs when an address does not exist',
+        why: `As far as this command can see, ${reasons[0] ?? 'it is imported or passed on, and nothing here calls it'}.`,
+        where: [...new Set(used.map(({ source }) => source.path))],
+        readme,
+      },
+    ];
+  }
+  return judge(
+    state,
+    state === 'on'
+      ? 'notFound() is called; whether every unknown address gets there is not checked'
+      : 'the 404 page calls notFound()',
+    {
+      id: 'not-found',
+      title: 'Call notFound() from the 404 page',
+      why: 'It shows which addresses people look for and do not find, and who links to them.',
+      where: [notFoundPage(app, facts.next)],
+      fix: 'notFound() when the page mounts; notFound(path), with the address asked for, when the route redirects',
+      readme,
+    },
+    { calls: init },
+  );
 }
 
 function browser(app: App, facts: Facts): Finding[] {
@@ -173,7 +214,7 @@ function browser(app: App, facts: Facts): Finding[] {
         fix: 'autoPageviews: true in init()',
         readme: 'automatic-pageviews',
       },
-      init,
+      { calls: init },
     ),
   );
   if (traced !== 'off' || !socket) {
@@ -192,28 +233,11 @@ function browser(app: App, facts: Facts): Finding[] {
           fix: "instrumentFetch(), or instrumentFetch({ origins: ['https://api.example.com'] }) for an API on another host, whose CORS must allow traceparent and baggage",
           readme: 'instrumentfetch-options',
         },
-        init,
+        { calls: init },
       ),
     );
   }
-  if (facts.router) {
-    const reported = calls(app, SDK, 'notFound').map(at);
-    findings.push(
-      ...judge(
-        uses(app, SDK, 'notFound'),
-        `notFound() is called${reported.length > 0 ? ` (${reported.join(', ')})` : ''}; whether every unknown address gets there is not checked`,
-        {
-          id: 'not-found',
-          title: 'Call notFound() from the 404 page',
-          why: 'It shows which addresses people look for and do not find, and who links to them.',
-          where: [notFoundPage(app, facts.next)],
-          fix: 'notFound() when the page mounts; notFound(path), with the address asked for, when the route redirects',
-          readme: 'outbound-links-file-downloads-and-404s',
-        },
-        init,
-      ),
-    );
-  }
+  if (facts.router) findings.push(...notFoundChecks(app, facts, init));
   if (sentry.length === 0) {
     findings.push({
       id: 'browser-errors',
@@ -247,7 +271,7 @@ function browser(app: App, facts: Facts): Finding[] {
         fix: 'beforeSend: argosBeforeSend, or call argosBeforeSend(event) at the end of your own hook',
         readme: recipe,
       },
-      sentry,
+      { calls: sentry },
     ),
   );
   return findings;
@@ -292,7 +316,12 @@ export function wiringChecks({ app }: Context): Finding[] {
           fix: 'release: "<app>@<version or commit>", from the variable the build already has',
           readme: 'quick-start',
         },
-        named.unseen,
+        named.unseen.length > 0
+          ? { calls: named.unseen }
+          : {
+              calls: named.lacking,
+              why: 'The bundler plugin of Sentry may write it into the bundle.',
+            },
       ),
     );
     const placed = everywhere(all, 'environment');
@@ -307,7 +336,7 @@ export function wiringChecks({ app }: Context): Finding[] {
           where: placed.lacking.map(at),
           readme: 'init-options',
         },
-        placed.unseen,
+        { calls: placed.unseen },
       ),
     );
   }

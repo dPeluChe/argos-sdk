@@ -116,9 +116,32 @@ describe('source maps', () => {
     for (const line of ['RUN sh scripts/maps.sh', '# scripts/maps.sh\nRUN sh ./scripts/maps.sh']) {
       expect(check(['vite'], { ...config, Dockerfile: line })).toEqual(['ok maps-upload']);
     }
-    expect(check(['vite'], { ...config, Dockerfile: '# sh scripts/maps.sh' })).toEqual([
-      'check maps-upload',
-    ]);
+    for (const line of [
+      '# sh scripts/maps.sh',
+      'RUN echo scripts/maps.sh',
+      'COPY scripts/maps.sh .',
+    ]) {
+      expect(check(['vite'], { ...config, Dockerfile: line })).toEqual(['check maps-upload']);
+    }
+  });
+
+  it('finds an upload put together from two files', () => {
+    const build = {
+      'vite.config.ts': VITE,
+      'postbuild.sh': DELETE,
+      'scripts/build.mjs': "const CLI = 'node_modules/@argos/browser/dist/cli/sourcemaps.js';",
+      'scripts/lib/args.mjs': "export const args = () => ['upload', '--release', release];",
+    };
+    expect(check(['vite'], build)).toEqual(['ok maps-upload']);
+  });
+
+  it('does not take a message that names the command for an upload', () => {
+    const script =
+      "console.log('[argos-sourcemaps] no maps');\nspawnSync('npx', ['argos-sourcemaps', '--version']);\n";
+    const build = { 'vite.config.ts': VITE, 'postbuild.sh': DELETE, 'scripts/build.mjs': script };
+    expect(check(['vite'], build)).toEqual(['check maps-upload']);
+    const real = script.replace("'--version'", "'upload', dist");
+    expect(check(['vite'], { ...build, 'scripts/build.mjs': real })).toEqual(['ok maps-upload']);
   });
 
   it.each([

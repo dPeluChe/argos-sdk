@@ -334,6 +334,71 @@ describe('argos doctor', () => {
     expect(await level(releases('env.A', 'env.A as string'))).toBeUndefined();
     expect(await level(releases('lost', 'env.A'))).toBeUndefined();
     expect(await level(`const R = 'web@1';\n${releases('R', "'web@1'")}`)).toBeUndefined();
+    const twice = `const R = env.A;\nconst S = R;\n${releases('R', 'S')}`;
+    expect(await level(twice)).toBeUndefined();
+  });
+
+  it.each([
+    [
+      'another file has the same name',
+      { 'src/main.ts': "import './other/argos';", 'src/other/argos.ts': '' },
+    ],
+    [
+      'only its types are imported',
+      { 'src/main.ts': "import type * as A from './argos';\ntype B = typeof import('./argos');" },
+    ],
+    ['its name is only a word', { 'src/main.ts': "const source = 'argos';" }],
+    [
+      'its caller is never called',
+      { 'src/main.ts': "import { start } from './argos';\nfunction boot() {\n  start();\n}" },
+    ],
+  ] as [string, Record<string, string>][])('doubts init() when %s', async (_, files) => {
+    const code = WIRED.replace(/\ninit\([^]*$/, '\nexport function start() {\n  init({});\n}');
+    await put({ 'package.json': web(), 'src/argos.ts': code, ...files });
+    expect(await ids('check')).toContain('browser-init');
+  });
+
+  it.each([
+    ["import '@/lib/argos';", {}],
+    ["import '#lib/argos.js';", {}],
+    ["import 'lib/argos';", {}],
+    ["const run = () => import('./lib/argos');\nrun();", {}],
+    ["import './lib';", { 'src/lib/index.ts': "export * from './argos';" }],
+  ] as [string, Record<string, string>][])('finds the file behind %s', async (line, files) => {
+    const text = "import { init } from '@argos/browser';\ninit({});";
+    await put({ 'package.json': web(), 'src/main.ts': line, 'src/lib/argos.ts': text, ...files });
+    expect(await ids('ok')).toContain('browser-init');
+  });
+
+  it('wants somebody to call the notFound() that a module passes on', async () => {
+    const level = async (files: Record<string, string>): Promise<string | undefined> => {
+      await put({
+        'package.json': web({ 'react-router-dom': '7' }),
+        'src/argos.ts': `${WIRED.replace('init,', 'init, notFound,')}\nexport { notFound };`,
+        ...files,
+      });
+      return (await report()).apps[0].findings.find((f) => f.id === 'not-found')?.level;
+    };
+    expect(await level({})).toBe('check');
+    const lost = `export function reportLost(path) {\n  void import('./argos').then((m) => m.notFound(path));\n}`;
+    expect(await level({ 'src/lost.ts': lost })).toBe('check');
+    const barrel = { 'src/lost.ts': '', 'src/lost/index.ts': lost.replace('./argos', '../argos') };
+    expect(await level(barrel)).toBe('check');
+    await rm(join(root, 'src/lost'), { recursive: true });
+    const page = "import { reportLost } from '../lost';\nexport default () => reportLost('/x');";
+    expect(await level({ 'src/lost.ts': lost, 'src/pages/Lost.tsx': page })).toBe('ok');
+    const direct = "import { notFound } from '@argos/browser';\nexport default () => notFound();";
+    await rm(join(root, 'src/lost.ts'));
+    const tailwind = { 'tailwind.config.ts': "export default { content: ['./pages/**/*.tsx'] };" };
+    expect(await level({ 'src/argos.ts': WIRED, 'src/pages/Lost.tsx': direct, ...tailwind })).toBe(
+      'check',
+    );
+    expect(
+      await level({
+        'src/argos.ts': WIRED,
+        'src/main.ts': "import './argos';\nimport './pages/Lost';",
+      }),
+    ).toBe('ok');
   });
 
   it('follows a release imported under another name', async () => {

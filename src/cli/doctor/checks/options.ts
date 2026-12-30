@@ -1,5 +1,5 @@
 import { OPTIONS } from '../catalog.js';
-import { TEMPLATE, calls, factsOf, stateOf } from '../facts.js';
+import { calls, factsOf, stateOf } from '../facts.js';
 import { at, ok, type Context, type Finding } from '../finding.js';
 import { SDK, type App } from '../repo.js';
 import type { Options } from '../source.js';
@@ -14,19 +14,16 @@ export function idOf(option: string): string {
 /** autoClicks reports only marked elements: with none, it is on and says nothing. */
 function unmarked(app: App, init: Options[]): Finding[] {
   // As an attribute or a quoted key: a help text that names it marks nothing.
-  const written = /data-argos-event|\bargosEvent\b/;
-  const key = /(['"`])data-argos-event\1/;
-  const marked = app.sources.some(
-    ({ path, text, masked, bare }) =>
-      written.test(TEMPLATE.test(path) ? text : masked) || key.test(bare),
-  );
+  const written =
+    /(?<!\[)data-argos-event\]?\s*=|(['"`])(?:\[attr\.)?data-argos-event\]?\1|\bargosEvent\b/;
+  const marked = app.sources.some((source) => written.test(source.bare));
   if (marked) return [];
   return [
     {
       id: 'clicks-unmarked',
       level: 'check',
       title: 'Mark what autoClicks should count: no data-argos-event is in sight',
-      why: 'autoClicks is on and reports only the elements that have it, so it counts nothing.',
+      why: 'autoClicks reports only the elements that have it, and nothing in the files this command reads does. Fine if a server template, MDX or another package marks them.',
       where: init.map(at),
       readme: 'click-tracking-without-writing-javascript',
     },
@@ -55,9 +52,7 @@ export function optionChecks({ app }: Context): Finding[] {
       level: 'optional',
       title: since === undefined ? title : `${title} (since ${since})`,
       why:
-        state === 'unknown'
-          ? `${why} It may already be on: init() takes its options from elsewhere.`
-          : why,
+        state === 'unknown' ? `${why} It may already be on: its options come from elsewhere.` : why,
       readme,
     });
   }

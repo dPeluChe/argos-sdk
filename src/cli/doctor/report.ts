@@ -1,3 +1,4 @@
+import { compareVersions } from '../../heartbeat.js';
 import { FILE, type News } from './decisions.js';
 import type { Finding, Level } from './finding.js';
 
@@ -46,7 +47,10 @@ function appLines({ app, sdk, reviewed, findings, skipped, news, rules }: AppRep
   if (good.length > 0) lines.push('', 'OK', ...good.map((f) => `  - ${f.title}`));
   for (const [level, heading] of LEVELS) {
     const some = findings.filter((f) => f.level === level);
-    if (some.length === 0) continue;
+    if (some.length === 0) {
+      if (level === 'todo') lines.push('', `${heading}: nothing`);
+      continue;
+    }
     lines.push('', heading);
     some.forEach((finding, i) => {
       lines.push(...entry(finding, level === 'todo' ? `  ${String(i + 1)}. ` : '  - '));
@@ -85,7 +89,7 @@ export function render(report: Report): string[] {
   if (apps.some((a) => a.findings.some((f) => f.level === 'todo'))) {
     lines.push('', 'Apply the steps in order, one app at a time, and run this command again.');
   }
-  if (apps.some((a) => a.reviewed !== version)) {
+  if (apps.some((a) => a.reviewed === null || compareVersions(a.reviewed, version) < 0)) {
     lines.push(
       '',
       `When done, write ${FILE} next to the package.json of each app, so the next run shows only what`,
