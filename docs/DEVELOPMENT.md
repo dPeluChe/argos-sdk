@@ -35,7 +35,9 @@ src/
   debug.ts        the [argos] console logger
   server/         @argos/browser/server: initServer, visit(), aiVisit(), spineFrom()
   agents/         @argos/browser/agents: initAgents, turn(), OTLP/JSON encoding
-  cli/            argos-sourcemaps
+  cli/            argos-sourcemaps, and argos (argos doctor)
+  cli/doctor/     repo.ts reads the apps, source.ts their code without a parser,
+                  checks/ judge it, report.ts prints it
 test/
   setup.ts        storage polyfill, see "Test environment"
   types/          compile-only Sentry 11 type test, run by npm run typecheck
@@ -49,7 +51,8 @@ scripts/
 
 One package. The server half and the CLI are separate tsup entries of it, not
 separate packages. The agents module and the CLI are their own tsup builds, so
-they share no chunk with the browser bundle (see "Agent telemetry over OTLP").
+they share no chunk with the browser bundle (see "Agent telemetry over OTLP");
+`npm run size` fails if either reaches it.
 
 ## Gates
 
@@ -98,6 +101,10 @@ repos is in
   are a separate release step.
 - Code, comments, docs and commits in English; comments say why, not what.
 
+- Each new version tells `argos doctor` what it brings, in `src/cli/doctor/catalog.ts`: an entry
+  in `CHANGES` even when empty (a test fails without it) and, for a new option of `init()`, a line
+  in `OPTIONS` or `null` (it does not compile without it).
+
 ## Configuration
 
 There is none at build time. Everything the SDK needs arrives through
@@ -109,6 +116,15 @@ grants write-only access to one project.
 safety and costs readability.
 
 ## Design notes
+
+### `argos doctor`
+
+It only reads, by decision (2026-12-30): each repo is different, so the person or agent that
+owns it applies the change in a PR. Its advice ships inside the package and never comes from
+a server, because whoever took that server would be giving orders to the coding agents of
+every project. A check that cannot tell says so (`check`) and never claims something is missing.
+`npm ci` stays free of a parser, so `source.ts` blanks comments and strings and then matches
+brackets; it was tuned against 30 real installs.
 
 ### GPC and Do Not Track under the consent gate
 

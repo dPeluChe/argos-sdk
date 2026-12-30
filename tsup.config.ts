@@ -18,11 +18,15 @@ export default defineConfig([
   },
   // Separate build so the CLI shares no chunk with, and adds no byte to, the browser bundle.
   {
-    entry: { 'cli/sourcemaps': 'src/cli/bin.ts' },
+    entry: { 'cli/sourcemaps': 'src/cli/bin.ts', 'cli/argos': 'src/cli/argos.ts' },
     format: ['esm'],
     platform: 'node',
     target: 'node20',
     clean: false,
+    // Each command stays one file: nothing to keep in step, and nothing the app could import.
+    splitting: false,
+    treeshake: true,
+    define: { __ARGOS_VERSION__: JSON.stringify(version) },
     banner: { js: '#!/usr/bin/env node' },
   },
   // Same reason: as an entry of the first build, a shared chunk was split out and

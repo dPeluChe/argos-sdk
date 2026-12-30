@@ -4,7 +4,8 @@ Product event and correlation SDK for [Argos](../docs/ARGOS_SPEC.md).
 
 This repo holds one package, `@argos/browser`, with four entry points: the
 browser half (`@argos/browser`), the Node half (`@argos/browser/server`), agent
-telemetry for Node (`@argos/browser/agents`) and the `argos-sourcemaps` CLI. There is no Python SDK: Python services report
+telemetry for Node (`@argos/browser/agents`) and two commands, `argos doctor` and
+`argos-sourcemaps`. There is no Python SDK: Python services report
 errors through `sentry-sdk` (see [Recipe: python](#recipe-python)), and
 the same goes for Go and Rust. The wire
 format the SDK speaks is [`../docs/INGEST_API.md`](../docs/INGEST_API.md);
@@ -78,6 +79,60 @@ hash), or add `integrity: sha512-<hash>,` inside that entry's
 npm and yarn need nothing more.
 
 The package name stays `@argos/browser`, so every import below is unchanged.
+
+## Check an install: `argos doctor`
+
+It reads the code of a repo and lists, as steps, what is missing or worth changing in how
+it reports to Argos. In a repo that has the SDK:
+
+```bash
+npx --no-install argos doctor
+```
+
+That line is also a whole prompt for a coding agent: _"Run `npx --no-install argos doctor`,
+apply what it lists, and run it again until nothing is left."_ Keep `--no-install`: without the
+SDK in the repo, `npx` would download whatever package is called `argos` on npm, which is not
+ours. Where it is not installed yet, name the tarball:
+
+```bash
+npx --package https://github.com/dPeluChe/argos-sdk/releases/download/v<VERSION>/argos-browser-<VERSION>.tgz argos doctor
+```
+
+- **It only reads.** It changes no file, never opens a `.env`, and sends nothing about the
+  repo. Its one request asks GitHub which SDK is the newest; `--offline` skips it.
+- **TO DO** is missing or wrong. **CHECK BY HAND** is what the code does not tell: options that
+  come from a variable or a spread, for example. **OPTIONAL** is off and worth knowing: the owner
+  of the app decides, not the agent.
+- It ends with what changed in the SDK and the rules to keep in mind.
+- Each step has a stable id in brackets, the file and line, and the section of this README to read.
+- In a monorepo it reports each app that uses Argos or Sentry, together with the shared packages
+  it is built from, and names the ones that report nothing.
+- For source maps it reads `package.json`, the bundler's config, `scripts/`, Dockerfiles and
+  `.github/workflows`: whether the build writes them, something uploads them, and they are
+  deleted before the folder is published.
+- It looks at servers and AI agents too: errors, requests, logs, runs and their tokens. An Argos
+  token written in the code is reported by its place, never by its value.
+- It skips hidden folders (but `.github/workflows`), `node_modules`, builds, tests and links. If
+  a file is too large to read it says so, and claims nothing is missing.
+- A repo with `@argos-ci/cli`, another product, has two commands called `argos`. There, run
+  `node node_modules/@argos/browser/dist/cli/argos.js doctor`.
+- `--json` prints the same for a program. `--ci` exits 1 while something is left to do.
+- It reads code, not production. After the deploy, `argos_setup_check` in the Argos MCP says
+  whether events, release and source maps arrive.
+
+What a repo decides not to use goes in `.argos.json`, next to the `package.json` of the app, so
+nobody is asked twice. The command reads that file and never writes it:
+
+```json
+{
+  "reviewed": "0.19.0",
+  "skip": { "auto-downloads": "the site has no files" }
+}
+```
+
+`reviewed` is the version somebody last went through: the next run lists every change after it, and without it, all the recent ones.
+
+It is a separate file of this package, for a terminal: nothing of it reaches the app.
 
 ## Consent, and what is written before it
 

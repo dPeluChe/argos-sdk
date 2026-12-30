@@ -66,8 +66,13 @@ for (const { entry, maxRawBytes, maxGzipBytes } of BUDGETS) {
   const raw = files.reduce((total, file) => total + statSync(file).size, 0);
   const gzip = files.reduce((total, file) => total + gzipSync(readFileSync(file)).length, 0);
   // The agents entry is Node-only: a browser bundle that pulls its code in is a bug.
-  const leaked = files.some((file) => readFileSync(file, 'utf8').includes('invoke_agent'));
-  if (leaked) console.error(`${entry} pulls in the @argos/browser/agents code`);
+  // The CLI ships in the same package, for a terminal only.
+  const leaked = files.some((file) =>
+    /invoke_agent|argos doctor|argos-sourcemaps upload|from ['"](?:node:)?(?:fs|path|util)\b/.test(
+      readFileSync(file, 'utf8'),
+    ),
+  );
+  if (leaked) console.error(`${entry} pulls in code of the agents entry or of the CLI`);
   const over = leaked || raw > maxRawBytes || gzip > maxGzipBytes;
   failed ||= over;
 
