@@ -134,6 +134,24 @@ describe('what argos doctor takes for code that runs', () => {
     },
   );
 
+  it('finds a file through baseUrl, and one of a package kept inside the app', async () => {
+    const text = "import { init } from '@argos/browser';\ninit({});";
+    await put({
+      'package.json': web({ config: '4', '@acme/telemetry': '*' }),
+      'src/main.ts': "import 'config/argos';",
+      'src/config/argos.ts': text,
+    });
+    expect(await ids('ok')).toContain('browser-init');
+    await rm(join(root, 'src/config'), { recursive: true });
+    await put({
+      'src/main.ts': "import '@acme/telemetry';",
+      'packages/telemetry/package.json':
+        '{ "name": "@acme/telemetry", "main": "src/telemetry.ts" }',
+      'packages/telemetry/src/telemetry.ts': text,
+    });
+    expect(await ids('ok')).toContain('browser-init');
+  });
+
   it('does not lose an export after a type without a semicolon', async () => {
     await put({
       'package.json': web(),

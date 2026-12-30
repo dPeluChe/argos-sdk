@@ -50,6 +50,8 @@ export interface App {
   deps: Deps;
   /** The folder whose package.json names the SDK: a shared package or the root may do it. */
   sdkIn: string | undefined;
+  /** Folders of the other packages of this repo it is built from. */
+  parts: string[];
   sources: Source[];
   imports: Import[];
   /** Files that configure, run or ship the build, of the app and of the whole repo. */
@@ -332,6 +334,7 @@ export async function readRepo(directory: string): Promise<Repo> {
           .join('/') || '.',
       deps,
       sdkIn: sdkIn === undefined ? undefined : shown(sdkIn),
+      parts: built.filter((p) => p !== pkg).map((p) => shown(p.dir)),
       sources,
       imports,
       build: await load(await buildPaths(chain)),

@@ -240,10 +240,19 @@ instrumentFetch();`;
     );
     await put({ 'package.json': web(), 'src/argos.ts': own });
     expect(await ids('todo')).toEqual(['errors-visit']);
-    await put({ 'src/argos.ts': `import { scrub } from '@acme/telemetry';\n${own}` });
-    expect(await ids('check')).toEqual(['errors-visit-unseen']);
-    await put({ 'src/argos.ts': own });
+    const hook = own.replace(/beforeSend\(event\).*\}/, 'beforeSend: hook });');
+    for (const code of [
+      `import { scrub } from '@acme/telemetry';\n${own}`,
+      `import { hook } from './hook';\n${hook}`,
+      `const { hook } = require('@acme/telemetry');\n${hook}`,
+      `import { scrub } from '@acme/telemetry';\nconst hook = (event) => scrub(event);\n${hook}`,
+    ]) {
+      await put({ 'src/argos.ts': code });
+      expect(await ids('todo')).toEqual([]);
+      expect(await ids('check')).toEqual(['errors-visit-unseen']);
+    }
     await put({
+      'src/argos.ts': `import { scrub } from './scrub';\n${own}`,
       'src/scrub.ts':
         "import { argosBeforeSend as b } from '@argos/browser';\nexport const scrub = (e) => b(e);",
     });

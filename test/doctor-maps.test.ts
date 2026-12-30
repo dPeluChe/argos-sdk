@@ -29,6 +29,7 @@ function check(
     installed: undefined,
     manager: 'npm',
     sdkIn: '.',
+    parts: [],
     unread: 0,
   };
   return mapChecks({ app, newest: undefined }).map((f) => `${f.level} ${f.id}`);

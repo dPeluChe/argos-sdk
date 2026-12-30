@@ -63,7 +63,7 @@ function names(spec: string, from: string, path: string): boolean {
 
 function isImported(app: App, { path }: Source): boolean {
   // A shared package is loaded by its own name, and the app depends on it.
-  const shared = app.label !== '.' && !path.startsWith(`${app.label}/`);
+  const shared = app.parts.some((dir) => path.startsWith(`${dir}/`));
   if (shared || path.startsWith('../') || isEntry(app, path)) return true;
   const name = posix.basename(target(path));
   const file = quoted(name);
@@ -82,7 +82,8 @@ function isImported(app: App, { path }: Source): boolean {
       if (!source.text.includes(name)) return false;
       return [...source.bare.replace(TYPES, '').matchAll(written)].some(([, imports, spec]) => {
         // A lone word is an address only where something is imported.
-        if ((!imports && !/[/.]/.test(spec)) || isPackage(app, spec)) return false;
+        if (!imports && !/[/.]/.test(spec)) return false;
+        if (isPackage(app, spec)) return `/${target(path)}`.endsWith(`/${bare(spec)}`);
         // A config can sit in a folder and name files from the root.
         const fromRoot = CONFIG.test(source.path) && names(spec.replace(/^[./]+/, ''), '', path);
         return fromRoot || names(spec, source.path, path);

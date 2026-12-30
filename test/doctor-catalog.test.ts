@@ -23,6 +23,7 @@ function app(text: string): App {
     installed: undefined,
     manager: 'npm',
     sdkIn: '.',
+    parts: [],
     unread: 0,
   };
 }

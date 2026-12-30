@@ -92,9 +92,6 @@ function sameRelease(app: App, calls: Options[]): Finding[] {
   ];
 }
 
-/** What is imported from anywhere but a file of the repo, Sentry aside. */
-const PACKAGED = /\bimport\s+([^;'"]*?)\bfrom\s*['"](?![./]|@sentry\/)[^'"\n]+['"]/g;
-
 /** An error keeps its visit only when argosBeforeSend runs on it. */
 function hooked(app: App, call: Options): State {
   const value = call.keys.get('beforeSend');
@@ -102,20 +99,16 @@ function hooked(app: App, call: Options): State {
   const local = importsFrom(app, SDK).map((entry) => entry.names.get('argosBeforeSend'));
   const ours = ['argosBeforeSend', ...local].filter((name) => name !== undefined).map(quoted);
   if (new RegExp(`(?<![\\w$])(?:${ours.join('|')})(?![\\w$])`).test(value)) return 'on';
-  // What comes from another package can be calling it out of sight.
-  const packaged = [...call.source.bare.matchAll(PACKAGED)].some(([, clause]) =>
-    (clause.match(/[\w$]+/g) ?? []).some((name) =>
-      new RegExp(`(?<![\\w$.])${quoted(name)}(?![\\w$])`).test(value),
-    ),
-  );
-  if (packaged) return 'unknown';
-  // Named nowhere in the repo, no hook of its own can be calling it.
-  if (!app.sources.some((file) => file.bare.includes('argosBeforeSend'))) return 'off';
-  // A hook written here that calls nothing cannot be calling ours.
-  return /=>|function/.test(value) &&
-    !/[\w$]\s*\(/.test(value.replace(/^\S*function\s*\w*\s*\(/, ''))
-    ? 'off'
-    : 'unknown';
+  // Only a hook written here, that calls nothing the file brings in, is sure not to call ours.
+  const written = /^\(|=>|\bfunction\b/.test(value);
+  const called = value.matchAll(/(?<![\w$.])([\w$]+)(?:\s*\??\.\s*[\w$]+)*\s*(?:\?\.\s*)?\(/g);
+  const outside = [...called].some(([, name]) => {
+    const word = `(?<![\\w$])${quoted(name)}(?![\\w$])`;
+    return new RegExp(
+      `\\bimport\\b[^;'"]*${word}[^;'"]*\\bfrom\\b|\\b(?:const|let|var|function)\\s+(?:[{[][^}\\]]*)?${word}`,
+    ).test(call.source.bare);
+  });
+  return written && !outside ? 'off' : 'unknown';
 }
 
 interface Running {
@@ -281,7 +274,12 @@ function browser(app: App, facts: Facts): Finding[] {
         fix: 'beforeSend: argosBeforeSend, or call argosBeforeSend(event) at the end of your own hook',
         readme: recipe,
       },
-      { calls: sentry },
+      {
+        calls: sentry,
+        ...(!app.sources.some((file) => file.bare.includes('argosBeforeSend')) && {
+          why: 'No file here names argosBeforeSend: only another package could be calling it.',
+        }),
+      },
     ),
   );
   return findings;
