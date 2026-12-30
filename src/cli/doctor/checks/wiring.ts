@@ -274,8 +274,10 @@ function browser(app: App, facts: Facts): Finding[] {
       },
       {
         calls: sentry,
-        ...(!app.sources.some((file) => file.bare.includes('argosBeforeSend')) && {
-          why: 'No file here names argosBeforeSend: only another package could be calling it.',
+        ...(uses(app, SDK, 'argosBeforeSend') === 'off' && {
+          why: app.sources.some((file) => file.bare.includes('argosBeforeSend'))
+            ? 'argosBeforeSend is imported here and never used: only another package could be calling it.'
+            : 'No file here names argosBeforeSend: only another package could be calling it.',
         }),
       },
     ),

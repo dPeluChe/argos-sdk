@@ -12,6 +12,10 @@ const BUILDS =
 
 const SETTING =
   /(?:\b(?:sourcemap|productionBrowserSourceMaps|devtool)\b\s*[:=](?!=)|--sourcemap\b[= ]?)\s*([^,;\n]*)|[{,]\s*sourcemap\s*(?=[,}])/g;
+type Upload = ReturnType<typeof configured>[number];
+
+/** Its command in one piece, and not only its name. */
+const UPLOAD_COMMAND = /\bupload\b/;
 const UPLOAD =
   /(?:argos-sourcemaps|@argos\/browser\/dist\/cli\/sourcemaps)(?:\.js)?[\s'"`,[\]\\]*\bupload\b|sentry-cli\b[^\n]*\bsourcemaps|\bsentry(?:Vite|Webpack|Rollup|Esbuild)Plugin\b|\bwithSentryConfig\b/g;
 /** The command by name, with its `upload` out of sight or missing. */
@@ -134,38 +138,68 @@ function isRun(app: App, file: Source, offset: number, seen = new Set<string>())
   );
 }
 
+const nameOf = (text: string | undefined): string | undefined =>
+  /^['"`]?([\w./-]+@)/.exec(text ?? '')?.[1];
+
+/** none: the upload gives no release. unread: it comes from where this does not look. */
+function uploadedAs(app: App, { source, match }: Upload): string {
+  const text = isCode(source) ? source.bare : source.text;
+  const given = /--release\b['"`,=\s\\]*([^\s'"`,\])]+)/.exec(
+    text.slice(match.index, match.index + 400),
+  )?.[1];
+  if (given === undefined) {
+    const apart = !UPLOAD_COMMAND.test(match[0]);
+    const files = apart ? app.build : [source];
+    const elsewhere =
+      files.some((file) => /--release\b/.test(isCode(file) ? file.bare : file.text)) ||
+      configured(app.build, /\bARGOS_RELEASE\b/g).length > 0;
+    return elsewhere || !match[0].includes('argos') ? 'unread' : 'none';
+  }
+  const variable = /^\$?\{?([A-Za-z_]\w*)\}?$/.exec(given)?.[1];
+  const assigned =
+    variable === undefined
+      ? given
+      : new RegExp(`(?<![\\w$.-])${variable}\\s*[:=]\\s*(['"\`]?[\\w./-]+@)`).exec(text)?.[1];
+  return nameOf(assigned) ?? 'unread';
+}
+
 /** Maps uploaded as other@1 serve no error of web@1. Only names written in both places compare. */
-function releaseName(app: App, facts: Facts, uploads: ReturnType<typeof configured>): Finding[] {
-  const nameOf = (text: string | undefined): string | undefined =>
-    /^['"`]([\w./-]+@)/.exec(text ?? '')?.[1];
+function releaseName(app: App, facts: Facts, uploads: Upload[]): Finding[] {
   const calls = [...facts.init, ...facts.sentryBrowser, ...facts.sentryServer];
+  const given = uploads.map((upload) => uploadedAs(app, upload));
+  const where = [...uploads.map((upload) => upload.where), ...calls.map(at)];
+  if (given.length > 0 && given.every((name) => name === 'none')) {
+    return [
+      {
+        id: 'maps-release',
+        level: 'check',
+        title: 'Give the upload of the source maps its release',
+        why: 'No --release is in sight, and the command stops without one. Fine if ARGOS_RELEASE is set where it runs.',
+        where,
+        fix: '--release "<the release given to init>"',
+        readme: 'source-maps',
+      },
+    ];
+  }
   const names = new Set(calls.map((call) => nameOf(releaseOf(app, call))));
   names.delete(undefined);
-  if (names.size === 0) return [];
-  const wrong = uploads.flatMap(({ source, match, where }) => {
-    const after = source.text.slice(match.index, match.index + 400);
-    const name = /--release\b['"`,=\s\\]*([\w./-]+@)?/.exec(after);
-    return name === null ? [] : [{ name: nameOf(`'${name.at(1) ?? ''}`), where }];
-  });
   // Another app can upload next to this one: one that matches, or cannot be read, is enough.
-  const [first] = wrong;
-  if (wrong.length === 0 || wrong.some(({ name }) => name === undefined || names.has(name))) {
-    return [];
-  }
+  const matches = given.some((name) => name === 'unread' || names.has(name));
+  if (names.size === 0 || given.length === 0 || matches) return [];
   return [
     {
       id: 'maps-release',
       level: 'check',
       title: 'Upload the source maps under the release that init() gives',
-      why: `The upload says ${String(first.name)} and the app says ${[...names].join(', ')}: maps of another release are never used.`,
-      where: [...wrong.map((upload) => upload.where), ...calls.map(at)],
+      why: `The upload says ${given.filter((name) => name !== 'none').join(', ')} and the app says ${[...names].join(', ')}: maps of another release are never used.`,
+      where,
       readme: 'source-maps',
     },
   ];
 }
 
 /** Written as one command, or put together from its name and an 'upload' somewhere else. */
-function uploadsIn(app: App): ReturnType<typeof configured> {
+function uploadsIn(app: App): Upload[] {
   const whole = configured(app.build, UPLOAD);
   const apart = app.build.some((file) => isCode(file) && /(['"`])upload\1/.test(file.bare));
   if (whole.length > 0 || !apart) return whole;
@@ -237,7 +271,12 @@ export function mapChecks({ app }: Context): Finding[] {
   if (how === 'no' || how === 'unsure') return findings;
   const run = uploads.find(({ source, match }) => isRun(app, source, match.index));
   if (run !== undefined) {
-    findings.push(ok('maps-upload', `source maps are written and uploaded (${run.where})`));
+    findings.push(
+      ok(
+        'maps-upload',
+        `source maps are written and uploaded (${run.where})${uploadedAs(app, run) === 'unread' ? '; the release they go under was not read' : ''}`,
+      ),
+    );
   } else if (uploads.length > 0) {
     findings.push({
       id: 'maps-upload',
