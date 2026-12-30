@@ -47,24 +47,51 @@ export function uses(app: App, module: string, ...names: string[]): State {
   return hidden ? 'unknown' : 'off';
 }
 
-/** A framework calls what these files export. */
-const ENTRY = /(?:^|\/)(?:instrumentation|hooks\.|gatsby-|entry[.-])[^/]*$/;
+/** Files a framework, a page or a bundler loads by their name or their folder. */
+const ENTRY =
+  /(?:^|\/)(?:(?:main|index|app|_app|client|root|layout|page|template|providers?)\.\w+|(?:\+|instrumentation|hooks\.|gatsby-|entry[.-])[^/]*|(?:plugins|pages|routes|boot|middleware)\/.*|[^/]*\.(?:vue|svelte|astro|html))$/i;
+/** A template names a function inside a string, which the mask hides. */
+const TEMPLATE = /\.(?:vue|svelte|astro|html)$/;
+/** Called by the framework, wherever they are. */
+const HOOKS = /^(?:load|loader|clientLoader|register|setup|bootstrap|onClientEntry)$/;
 
-/** The function that holds this call when nothing in the app names it again. */
-export function neverCalled(app: App, call: Options): string | undefined {
-  if (ENTRY.test(call.source.path)) return undefined;
-  const name = functionAround(call.source, call.offset);
-  if (name === undefined) return undefined;
+const count = (text: string, pattern: RegExp): number => text.match(pattern)?.length ?? 0;
+
+function isImported(app: App, { path }: Source): boolean {
+  if (ENTRY.test(path)) return true;
+  const file =
+    path
+      .split('/')
+      .at(-1)
+      ?.replace(/\.\w+$/, '') ?? path;
+  const named = new RegExp(`['"\`][^'"\`\\n]*(?<![\\w.-])${quoted(file)}(?:\\.\\w+)?['"\`]`);
+  const all = [...app.sources, ...app.build];
+  // import.meta.glob and the like load a folder without naming its files.
+  const folder = path.split('/').at(-2);
+  const glob = new RegExp(`(?<![\\w.-])${quoted(folder ?? '')}/(?:\\*|\\$\\{)`);
+  return all.some(
+    (source) =>
+      source.path !== path &&
+      ((source.text.includes(file) && named.test(source.bare)) ||
+        (folder !== undefined && glob.test(source.text))),
+  );
+}
+
+/** Why a call may never run: nothing imports its file, or nothing names its function again. */
+export function idle(app: App, { source, offset }: Options): string | undefined {
+  if (!isImported(app, source)) return `nothing here imports ${source.path}`;
+  const name = functionAround(source, offset);
+  if (name === undefined || HOOKS.test(name) || /(?:^|\/)\+/.test(source.path)) return undefined;
   const word = new RegExp(`(?<![\\w$])${quoted(name)}(?![\\w$])`, 'g');
-  const clause = /\b(?:import|export)\s*(?:type\s*)?\{[^{}]*\}|\bimport\s+[\w$]+\s+from\b/g;
-  const named = app.sources.some((source) => {
-    if (!source.text.includes(name)) return false;
+  const clause = /\b(?:import|export)\s*(?:type\s*)?\{[^{}]*\}/g;
+  const named = app.sources.some((file) => {
+    if (!file.text.includes(name)) return false;
     // Under another name it cannot be told apart, so it counts as called.
     const plain = (text: string): string => (/\bas\b/.test(text) ? text : '');
-    const found = source.masked.replace(clause, plain).match(word)?.length ?? 0;
-    return found > (source === call.source ? 1 : 0);
+    const text = TEMPLATE.test(file.path) ? file.text : file.masked.replace(clause, plain);
+    return count(text, word) > (file === source ? 1 : 0);
   });
-  return named ? undefined : name;
+  return named ? undefined : `it is inside ${name}(), and nothing here calls that`;
 }
 
 export interface Facts {

@@ -221,7 +221,7 @@ function optionsAt(from: Import, open: number): Options {
   return options;
 }
 
-export const quoted = (text: string): string => text.replace(/[$]/g, '\\$&');
+export const quoted = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
 
 /** Where an import is written, clause included, and what it binds as the mask shows it. */
 interface Statement {
@@ -350,23 +350,24 @@ export function appears(from: Import, name: string): boolean {
 /** JSX text can look like a comment that hides the rest of its file: the plain text settles it. */
 export function mentions({ source, names, namespace }: Import, name: string): boolean {
   const callee = [names.get(name) ?? name, ...(namespace ? [`${namespace}.${name}`] : [])];
-  const pattern = `^(?!\\s*(?://|/?\\*)).*(?<![.\\w$])(?:${callee.map(quoted).join('|')})\\s*\\(`;
+  const pattern = `^(?![ \\t]*(?://|/?\\*)).*(?<![.\\w$])(?:${callee.map(quoted).join('|')})\\s*\\(`;
   return new RegExp(pattern, 'm').test(source.text);
 }
 
-/** The outermost function with a name that holds this offset, if any. */
+/**
+ * The function a call sits in, when it is declared with a name and not exported by default.
+ * Read from the last line that starts at the margin, so an odd quote cannot unbalance it.
+ */
 export function functionAround({ masked }: Source, offset: number): string | undefined {
-  const opened: number[] = [];
-  for (let i = 0; i < offset; i++) {
-    if (masked[i] === '{') opened.push(i);
-    else if (masked[i] === '}') opened.pop();
-  }
-  if (opened.length === 0) return undefined;
-  const before = masked.slice(Math.max(0, opened[0] - 300), opened[0]);
-  const named =
-    /(?<!\bdefault\s+(?:async\s+)?)\bfunction\s+([\w$]+)\s*\([^{}]*$/.exec(before) ??
-    /\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;]*)?=\s*(?:async\s*)?(?:\([^;{}]*|[\w$]+\s*)=>\s*$/.exec(
-      before,
+  const line = masked
+    .slice(0, offset)
+    .split('\n')
+    .reverse()
+    .find((text) => /^[^\s})\]]/.test(text));
+  const declared =
+    /^(?:export\s+)?(?:async\s+)?function\s+([\w$]+)/.exec(line ?? '') ??
+    /^(?:export\s+)?const\s+([\w$]+)[^=]*=\s*(?:async\s*)?(?:\([^;]*|[\w$]+\s*=>.*)$/.exec(
+      line ?? '',
     );
-  return named?.[1];
+  return declared?.[1];
 }

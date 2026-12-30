@@ -4,7 +4,7 @@ import { ok, type Context, type Finding } from '../finding.js';
 import { SDK } from '../repo.js';
 
 export const isOption = (id: string): boolean =>
-  Object.keys(OPTIONS).some((name) => idOf(name) === id);
+  Object.entries(OPTIONS).some(([name, option]) => option !== null && idOf(name) === id);
 
 export function idOf(option: string): string {
   return option.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);

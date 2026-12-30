@@ -2,8 +2,8 @@ import {
   calls,
   configured,
   factsOf,
+  idle,
   importsFrom,
-  neverCalled,
   nextFolders,
   stateOf,
   uses,
@@ -54,16 +54,16 @@ function everywhere(calls: Options[], key: string): { state: State; lacking: Opt
   return { state: calls.some((c) => stateOf([c], key) === 'unknown') ? 'unknown' : 'on', lacking };
 }
 
-/** The text of a release, following a constant to where the app writes it. */
+/** The text of a release, following a constant to where the app writes it; none if it is lost. */
 function textOf(app: App, { keys, source }: Options): string | undefined {
-  const value = keys.get('release');
+  const value = keys.get('release')?.replace(/!$|\s+as\s+\w+$/, '');
   if (value === undefined || !/^[\w$]+$/.test(value)) return value;
   const constant = new RegExp(`\\bconst\\s+${quoted(value)}\\s*(?::[^=]*)?=\\s*([^;\\n]+)`);
   for (const file of [source, ...app.sources]) {
     const found = file.text.includes(value) ? constant.exec(file.bare)?.[1] : undefined;
-    if (found !== undefined) return found.trim();
+    if (found !== undefined) return found.trim().replace(/!$|\s+as\s+\w+$/, '');
   }
-  return value;
+  return undefined;
 }
 
 /** The page sends its events with one init and its errors with another. */
@@ -97,6 +97,28 @@ function hooked(app: App, call: Options): State {
     : 'unknown';
 }
 
+interface Running {
+  id: string;
+  title: string;
+  doubt: string;
+  why: string;
+  readme: string;
+}
+
+/** ok unless every call sits where nothing in the repo reaches it. */
+function running(app: App, calls: Options[], { id, title, doubt, why, readme }: Running): Finding {
+  const reasons = calls.map((call) => idle(app, call));
+  if (reasons.includes(undefined)) return ok(id, title);
+  return {
+    id,
+    level: 'check',
+    title: doubt,
+    why: `As far as this command can see, ${String(reasons[0])}: ${why}.`,
+    where: calls.map(at),
+    readme,
+  };
+}
+
 function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
   const { init, sentryBrowser: sentry } = facts;
   const where = init.map(at);
@@ -123,19 +145,15 @@ function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
       },
     ];
   }
-  const idle = init.map((call) => neverCalled(app, call));
-  const findings: Finding[] = idle.every((name) => name !== undefined)
-    ? [
-        {
-          id: 'browser-init',
-          level: 'check',
-          title: `init() is inside ${idle.join(', ')}(), and nothing here calls it`,
-          why: 'If it never runs, nothing is measured. Fine if a framework or another repo calls it.',
-          where,
-          readme: recipe,
-        },
-      ]
-    : [ok('browser-init', `init() runs (${where.join(', ')})`)];
+  const findings = [
+    running(app, init, {
+      id: 'browser-init',
+      title: `init() runs (${where.join(', ')})`,
+      doubt: 'Make sure init() runs',
+      why: 'nothing is measured if it never runs',
+      readme: recipe,
+    }),
+  ];
   // Convex talks over a socket: there is no request to mark.
   const socket = 'convex' in app.deps && !facts.server;
   const traced = uses(app, SDK, 'instrumentFetch', 'traceHeaders');
@@ -200,7 +218,15 @@ function browser(app: App, facts: Facts, unknown: string[]): Finding[] {
     });
     return findings;
   }
-  findings.push(ok('browser-errors', `browser errors are captured (${errors.join(', ')})`));
+  findings.push(
+    running(app, sentry, {
+      id: 'browser-errors',
+      title: `browser errors are captured (${errors.join(', ')})`,
+      doubt: 'Make sure Sentry.init runs in the browser',
+      why: 'no error arrives if it never runs',
+      readme: recipe,
+    }),
+  );
   const unhooked = sentry.filter((call) => hooked(app, call) === 'off');
   const doubtful = sentry.some((call) => hooked(app, call) === 'unknown');
   findings.push(

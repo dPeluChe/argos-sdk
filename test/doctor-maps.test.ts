@@ -110,6 +110,37 @@ describe('source maps', () => {
   });
 
   it.each([
+    ['package.json', '"vercel-build": "@"', {}],
+    ['package.json', '"build": "nx run web:maps", "maps": "@"', {}],
+    ['package.json', '"build": "concurrently \\"npm:maps\\"", "maps": "@"', {}],
+    ['package.json', '"build": "run-s compile upload:*", "upload:maps": "@"', {}],
+    ['package.json', '"build": "npm run prepare-maps", "prepare-maps": "@"', {}],
+    ['package.json', '"build": "npm run maps", "maps": "x", "postmaps": "@"', {}],
+    [
+      'scripts/upload-maps.ts',
+      '@',
+      { 'scripts/deploy.ts': "import { up } from './upload-maps.js';" },
+    ],
+    ['scripts/upload-maps.js', '@', { Dockerfile: 'RUN node scripts/upload-maps' }],
+    ['scripts/[maps (1.sh', '@', { Dockerfile: 'RUN sh "scripts/[maps (1.sh"' }],
+  ] as [string, string, Record<string, string>][])('finds what runs %s: %s', (path, text, more) => {
+    const upload = text.replace('@', 'argos-sourcemaps upload dist');
+    const own = { [path]: path === 'package.json' ? `{ ${upload} }` : upload };
+    expect(check(['vite'], { 'vite.config.ts': VITE, ...own, ...more })).toContain(
+      'ok maps-upload',
+    );
+  });
+
+  it.each([
+    ['package.json', '{ "build": "vite build", "build:maps": "argos-sourcemaps upload dist" }'],
+    ['scripts/build-maps.sh', 'argos-sourcemaps upload dist'],
+  ])('is not fooled by the name of a script nobody runs in %s', (path, text) => {
+    expect(check(['vite'], { 'vite.config.ts': VITE, [path]: text })).toContain(
+      'check maps-upload',
+    );
+  });
+
+  it.each([
     'npx rimraf "dist/**/*.map"',
     'sentryVitePlugin({ sourcemaps: { filesToDeleteAfterUpload: g } })',
   ])('sees them deleted by %s', (line) => {
