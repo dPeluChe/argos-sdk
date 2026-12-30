@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import { SDK, type App } from './repo.js';
 import {
   appears,
@@ -49,7 +50,7 @@ export function uses(app: App, module: string, ...names: string[]): State {
 
 /** Files a framework, a page or a bundler loads by their name or their folder. */
 const ENTRY =
-  /(?:^|\/)(?:(?:main|index|app|_app|client|root|layout|page|template|providers?)\.\w+|(?:\+|instrumentation|hooks\.|gatsby-|entry[.-])[^/]*|(?:plugins|pages|routes|boot|middleware)\/.*|[^/]*\.(?:vue|svelte|astro|html))$/i;
+  /(?:^|\/)(?:(?:main|index|app|_app|_layout|application|sentry\.client\.config|client|root|layout|page|template|providers?)\.\w+|(?:\+|instrumentation|hooks\.|gatsby-|entry[.-])[^/]*|(?:plugins|pages|routes|boot|middleware)\/.*|[^/]*\.(?:vue|svelte|astro|html))$/i;
 /** A template names a function inside a string, which the mask hides. */
 const TEMPLATE = /\.(?:vue|svelte|astro|html)$/;
 /** Called by the framework, wherever they are. */
@@ -58,22 +59,25 @@ const HOOKS = /^(?:load|loader|clientLoader|register|setup|bootstrap|onClientEnt
 const count = (text: string, pattern: RegExp): number => text.match(pattern)?.length ?? 0;
 
 function isImported(app: App, { path }: Source): boolean {
-  if (ENTRY.test(path)) return true;
-  const file =
-    path
-      .split('/')
-      .at(-1)
-      ?.replace(/\.\w+$/, '') ?? path;
-  const named = new RegExp(`['"\`][^'"\`\\n]*(?<![\\w.-])${quoted(file)}(?:\\.\\w+)?['"\`]`);
-  const all = [...app.sources, ...app.build];
+  // A shared package is loaded by its own name, and the app depends on it.
+  const shared = app.label !== '.' && !path.startsWith(`${app.label}/`);
+  if (shared || path.startsWith('../') || ENTRY.test(path)) return true;
+  const plain = posix.basename(path).replace(/\.\w+$/, '');
+  const file = quoted(plain);
+  const folder = quoted(path.split('/').at(-2) ?? '');
+  const named = new RegExp(
+    `['"\`][^'"\`\\n]*(?<![\\w.-])${file}(?:\\.\\w+)?(?:\\?[^'"\`\\n]*)?['"\`]`,
+  );
   // import.meta.glob and the like load a folder without naming its files.
-  const folder = path.split('/').at(-2);
-  const glob = new RegExp(`(?<![\\w.-])${quoted(folder ?? '')}/(?:\\*|\\$\\{)`);
-  return all.some(
-    (source) =>
-      source.path !== path &&
-      ((source.text.includes(file) && named.test(source.bare)) ||
-        (folder !== undefined && glob.test(source.text))),
+  const glob = new RegExp(`(?<![\\w.-])${folder}/(?:\\*|\\$\\{)`);
+  const built = new RegExp(`(?<![\\w.-])${file}\\.\\w+(?![\\w-])`, 'g');
+  return (
+    app.sources.some(
+      (source) =>
+        source.path !== path &&
+        ((source.text.includes(plain) && named.test(source.bare)) ||
+          (folder !== '' && glob.test(source.text))),
+    ) || configured(app.build, built).length > 0
   );
 }
 

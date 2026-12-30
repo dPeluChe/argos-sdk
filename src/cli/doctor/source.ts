@@ -366,7 +366,7 @@ export function functionAround({ masked }: Source, offset: number): string | und
     .find((text) => /^[^\s})\]]/.test(text));
   const declared =
     /^(?:export\s+)?(?:async\s+)?function\s+([\w$]+)/.exec(line ?? '') ??
-    /^(?:export\s+)?const\s+([\w$]+)[^=]*=\s*(?:async\s*)?(?:\([^;]*|[\w$]+\s*=>.*)$/.exec(
+    /^(?:export\s+)?const\s+([\w$]+)[^=]*=\s*(?:async\s*)?(?:\((?!\s*(?:async\b|\(|function\b))[^;]*(?:=>|[(,{]\s*$)|[\w$]+\s*=>)/.exec(
       line ?? '',
     );
   return declared?.[1];

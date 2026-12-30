@@ -263,10 +263,23 @@ describe('argos doctor', () => {
     ["window.addEventListener('load', function onLoad() {\n  init({});\n});"],
     ["const Banner = () => <p>Don't {a && <b>{b}</b>}</p>;\ninit({});"],
     ['export async function clientLoader() {\n  init({});\n}'],
+    ['const ready = (async () => {\n  init({});\n})();'],
+    ["const on = (typeof window !== 'undefined') && init({});"],
     ['export const start = async (dsn: string): Promise<void> => {\n  init({});\n};\nstart();'],
   ])('does not doubt init() in %s', async (code) => {
     const text = `import { init } from '@argos/browser';\n${code}`;
     await put({ 'package.json': web(), 'src/argos.ts': text });
+    expect(await ids('ok')).toContain('browser-init');
+  });
+
+  it.each([
+    ['sentry.client.config.ts', {}],
+    ['app/_layout.tsx', {}],
+    ['src/track.worker.ts', { 'src/main.ts': "import W from './track.worker?worker';" }],
+    ['src/widget.ts', { 'scripts/build.sh': 'esbuild src/widget.ts --bundle' }],
+  ] as [string, Record<string, string>][])('knows that %s is loaded', async (path, files) => {
+    const text = "import { init } from '@argos/browser';\ninit({});";
+    await put({ 'package.json': web(), [path]: text, ...files });
     expect(await ids('ok')).toContain('browser-init');
   });
 

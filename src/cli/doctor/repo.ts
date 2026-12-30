@@ -15,7 +15,7 @@ const ASSETS = /^(?:public|static|assets)$/;
 const SECRETS = /^\.env|\.env(?:\.|$)/i;
 /** Where a build is configured or run. */
 const BUILD =
-  /^(?:Dockerfile.*|.*\.Dockerfile|Makefile|[jt]sconfig[\w.-]*\.json|(?:vite|next|nuxt|webpack|rollup|rspack|astro|svelte|tsup|esbuild)[\w.-]*\.config\.[cm]?[jt]s|\.gitlab-ci\.yml|(?:azure|bitbucket)-pipelines\.yml|Jenkinsfile|netlify\.toml|vercel\.json|nixpacks\.toml|railway\.\w+|.*\.sh|package\.json)$/;
+  /^(?:Dockerfile.*|.*\.Dockerfile|Makefile|[jt]sconfig[\w.-]*\.json|(?:vite|next|nuxt|webpack|rollup|rspack|astro|svelte|tsup|esbuild)[\w.-]*\.config\.[cm]?[jt]s|\.gitlab-ci\.yml|(?:azure|bitbucket)-pipelines\.yml|Jenkinsfile|manifest\.json|netlify\.toml|vercel\.json|nixpacks\.toml|railway\.\w+|.*\.sh|package\.json)$/;
 /** A script, and not the test of one. */
 const SCRIPT = /^(?!.*[.-](?:test|spec)\.).*\.(?:sh|[cm]?[jt]s)$/;
 const RUNS =
