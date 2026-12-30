@@ -1,6 +1,6 @@
 {
   "name": "@argos/browser",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "Argos browser SDK — product events, session correlation and W3C Trace Context propagation",
   "license": "MIT",
   "type": "module",
