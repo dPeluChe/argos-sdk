@@ -12,6 +12,7 @@
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
+    "argos": "./dist/cli/argos.js",
     "argos-sourcemaps": "./dist/cli/sourcemaps.js"
   },
   "exports": {
