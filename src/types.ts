@@ -144,6 +144,12 @@ export interface InitOptions {
    */
   autoDownloads?: boolean | string[];
   /**
+   * Report `rage_click` (three fast clicks on one spot) and `dead_click` (a click on a
+   * button or link that nothing on the page answered) as `{ selector, path }`. The
+   * selector is made of tags, ids and classes, never of text. Off by default.
+   */
+  autoFrustration?: boolean;
+  /**
    * Report warnings about APIs on their way out as `deprecation` events: a
    * library's `console.warn` and the browser's `ReportingObserver`. Off by default.
    */
