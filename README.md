@@ -154,7 +154,8 @@ reports it by itself, and an app that sends its own page views calls
 removes the ids of the visitor, the visit, the user and the account, and drops
 the events that had not left yet, retries included. An event already on its way
 may still arrive. Other open tabs stop too, and a visitor who agrees again
-gets new ids. `correlation()` and `traceHeaders()` answer `undefined` while there
+gets new ids. Call it before `close()`: after it no client is left to record the
+refusal, and what was pending is sent. `correlation()` and `traceHeaders()` answer `undefined` while there
 is no consent. An app that starts with a refusal already stored cleans up what
 versions before 0.20.2 left behind.
 
@@ -314,7 +315,7 @@ init({ projectId: '42', publicKey: 'a1b2c3d4e5f6', host: 'https://ingest.argos.d
 | `flush()`                            | Sends everything buffered; resolves when the queue drains                 |
 | `traceHeaders()`                     | `{ traceparent, baggage }` for one outbound request                       |
 | `instrumentFetch(options?)`          | Wraps `window.fetch` to attach those headers; returns the undo            |
-| `close()`                            | Detaches listeners and stops the timer                                    |
+| `close()`                            | Sends what is left, detaches listeners and stops the timer                |
 | `getClient()`                        | The active `ArgosClient`, or `undefined`                                  |
 
 Every call is a no-op before `init`. Analytics must never break the host app.
