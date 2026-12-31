@@ -154,7 +154,8 @@ reports it by itself, and an app that sends its own page views calls
 removes the ids of the visitor, the visit, the user and the account, and drops
 the events that had not left yet, retries included. An event already on its way
 may still arrive. Other open tabs stop too, and a visitor who agrees again
-gets new ids. `correlation()` and `traceHeaders()` answer `undefined` while there
+gets new ids. Call it before `close()`: after it no client is left to record the
+refusal, and what was pending is sent. `correlation()` and `traceHeaders()` answer `undefined` while there
 is no consent. An app that starts with a refusal already stored cleans up what
 versions before 0.20.2 left behind.
 
