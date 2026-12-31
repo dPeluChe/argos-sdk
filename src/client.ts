@@ -79,9 +79,10 @@ export class ArgosClient {
       this.vitals?.finalize();
       this.transport.flushOnUnload();
     });
-    // The other tab cleaned the storage; the ids in this one's memory are left.
+    // That tab cleaned the storage; the ids in this one's memory are left. It may
+    // have agreed again since, and what it stored after that is not to be touched.
     const unwatch = this.consent.onOtherTab((decision) => {
-      if (decision === 'denied') this.forget();
+      if (decision === 'denied') this.forget(this.consent.state() !== 'denied');
       if (decision === 'granted') this.pageviews?.resume();
     });
     this.detach = () => {
@@ -344,11 +345,11 @@ export class ArgosClient {
     this.log?.('consent denied');
   }
 
-  private forget(): void {
-    this.transport.discard();
-    this.identity.forget();
+  private forget(here?: boolean): void {
+    this.transport.discard(here);
+    this.identity.forget(here);
     this.deprecations?.forget();
-    this.local.remove(HEARTBEAT_KEY);
+    this.local.remove(HEARTBEAT_KEY, here);
     this.page = undefined;
   }
 

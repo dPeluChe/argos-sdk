@@ -213,11 +213,11 @@ export class Transport {
   }
 
   /** Forgets every event that has not left, the one between two attempts included. */
-  discard(): void {
+  discard(here?: boolean): void {
     this.refusals += 1;
     this.buffer.length = 0;
     this.retrying = undefined;
-    this.config.outbox?.clear();
+    this.config.outbox?.clear(here);
   }
 
   /** Read live: another tab may have withdrawn consent. */

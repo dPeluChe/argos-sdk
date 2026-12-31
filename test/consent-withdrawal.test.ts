@@ -277,6 +277,23 @@ describe('a refusal in another tab', () => {
     expect(correlation()?.argos_anon_id).not.toBe(before);
   });
 
+  it('heard late, does not erase what that tab stored after agreeing again', () => {
+    init({ dsn: DSN, requireConsent: true });
+    grantConsent();
+    identify('user-1');
+
+    localStorage.clear();
+    localStorage.setItem('argos.consent', 'granted');
+    localStorage.setItem('argos.anon_id', 'new-anon');
+    localStorage.setItem('argos.user_id', 'user-2');
+    globalThis.dispatchEvent(
+      Object.assign(new Event('storage'), { key: 'argos.consent', newValue: 'denied' }),
+    );
+
+    expect(localStorage.getItem('argos.anon_id')).toBe('new-anon');
+    expect(correlation()).toMatchObject({ argos_anon_id: 'new-anon', argos_user_id: 'user-2' });
+  });
+
   it('is no longer listened to after close', () => {
     init({ dsn: DSN, requireConsent: true });
     close();
