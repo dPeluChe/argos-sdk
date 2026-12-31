@@ -151,6 +151,9 @@ export const CHANGES: Record<string, Change[]> = {
       text: 'argos doctor tells code that never runs, and a map upload with no release, from a good install: run it again.',
     },
   ],
+  '0.20.0': [
+    { half: 'browser', text: 'argos doctor asks for a pending update once. Nothing changes for the app itself.' },
+  ],
 };
 
 export const RULES: Change[] = [
