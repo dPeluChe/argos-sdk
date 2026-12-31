@@ -34,7 +34,7 @@ jobs:
           package-manager-cache: false
 
       - name: install
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
       - name: lint
         run: npm run lint
