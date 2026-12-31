@@ -69,6 +69,35 @@ function nextServer(app: App): Finding[] {
   ];
 }
 
+/** Sentry 11 streams each request as it ends, and then skips the hook where markProbe runs. */
+function ignoredHook(app: App, started: Facts['sentryServer']): Finding[] {
+  const major = (module: string): number =>
+    Number(/\d+/.exec(app.deps[module.split('/', 2).join('/')] ?? '')?.[0]);
+  const skipped = started.filter(
+    (call) =>
+      major(call.from.module) >= 11 &&
+      call.keys.has('beforeSendTransaction') &&
+      stateOf([call], 'beforeSendTransaction') === 'on' &&
+      !/\bstatic\b/.test(call.keys.get('traceLifecycle') ?? ''),
+  );
+  if (skipped.length === 0) return [];
+  if (configured(app.build, /SENTRY_TRACE_LIFECYCLE\W+static\b/g).length > 0) return [];
+  const sure = skipped.some(({ open, keys }) => {
+    const mode = keys.get('traceLifecycle');
+    return mode === undefined ? !open : /^['"`]stream['"`]$/.test(mode.trim());
+  });
+  return [
+    {
+      id: 'requests-hook',
+      level: sure ? 'todo' : 'check',
+      title: "Set traceLifecycle: 'static' in the Sentry.init of the server",
+      why: 'Without it Sentry 11 never calls beforeSendTransaction, where markProbe goes. SENTRY_TRACE_LIFECYCLE=static also works.',
+      where: skipped.map(at),
+      readme: 'healthchecks',
+    },
+  ];
+}
+
 function server(app: App, facts: Facts): Finding[] {
   const started = facts.sentryServer;
   const findings: Finding[] = facts.next ? nextServer(app) : [];
@@ -112,6 +141,7 @@ function server(app: App, facts: Facts): Finding[] {
       readme: 'recipe-node',
     });
   }
+  findings.push(...ignoredHook(app, started));
   if (stateOf(started, 'enableLogs') === 'off') {
     findings.push({
       id: 'server-logs',
