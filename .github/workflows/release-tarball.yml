@@ -41,7 +41,7 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: install
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
       - name: build
         run: npm run build
