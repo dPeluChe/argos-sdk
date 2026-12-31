@@ -5,7 +5,7 @@ import { ClickTracker, markedClick, type ClickReader } from './clicks.js';
 import { FrustrationTracker } from './frustration.js';
 import { linkReader, originAndPath } from './links.js';
 import { EngagementTracker, type EngagementReport } from './engagement.js';
-import { claimPage, PageviewTracker } from './pageviews.js';
+import { claimPage, forgetPages, PageviewTracker } from './pageviews.js';
 import { Consent, type ConsentState } from './consent.js';
 import { DeprecationCollector } from './deprecations.js';
 import { sendHeartbeat } from './heartbeat.js';
@@ -62,20 +62,33 @@ export class ArgosClient {
       maxBatchSize: options.maxBatchSize ?? 50,
       maxBufferSize: options.maxBufferSize ?? 1_000,
       outbox: new Outbox(local),
+      allowed: () => this.consent.allowed(),
       log: this.log,
     });
+    // Also cleans up after versions that left the ids behind on a refusal.
+    if (this.consent.state() === 'denied') this.forget();
     // Reading the session creates one: never before consent.
     this.log?.(
       `init ${this.endpoint.baseUrl} project ${this.endpoint.projectId}, consent ${this.consentLabel()}, session ${this.consent.allowed() ? this.identity.sessionId() : 'none'}`,
     );
     this.transport.start();
     // Vitals report into the same batch the unload flush is about to send.
-    this.detach = onPageHidden(() => {
+    const unhook = onPageHidden(() => {
       this.pageviews?.flush();
       this.engagement?.flush();
       this.vitals?.finalize();
       this.transport.flushOnUnload();
     });
+    // That tab cleaned the storage; the ids in this one's memory are left. It may
+    // have agreed again since, and what it stored after that is not to be touched.
+    const unwatch = this.consent.onOtherTab((decision) => {
+      if (decision === 'denied') this.forget(this.consent.state() !== 'denied');
+      if (decision === 'granted') this.pageviews?.resume();
+    });
+    this.detach = () => {
+      unhook();
+      unwatch();
+    };
 
     if (options.engagement !== false) {
       this.engagement = new EngagementTracker((report) => {
@@ -147,6 +160,7 @@ export class ArgosClient {
       { environment: this.environment, release: this.release ?? null, runtime: 'browser' },
       '@argos/browser',
       this.log,
+      this.transport.permit(),
     );
   }
 
@@ -199,7 +213,11 @@ export class ArgosClient {
 
   /** The previous page's engagement goes first, then the view with a new id. */
   private emitPageview(props: Props): void {
-    if (!this.gate('drop pageview')) return;
+    if (!this.gate('drop pageview')) {
+      // Not reported, so not claimed: the same page counts if consent arrives on it.
+      forgetPages();
+      return;
+    }
     this.engagement?.flush();
     const id = uuidv4();
     const sessionId = this.identity.sessionId();
@@ -222,7 +240,8 @@ export class ArgosClient {
 
   /** Filed under the visit the page was viewed in, which may have gone idle since. */
   private reportEngagement(report: EngagementReport): void {
-    if (!this.page) return;
+    // The gate goes first: reading the session writes it.
+    if (!this.page || !this.gate('drop page_engagement')) return;
     if (this.identity.peekSessionId() === this.page.sessionId) this.identity.sessionId();
     this.queue(
       'page_engagement',
@@ -284,6 +303,7 @@ export class ArgosClient {
       this.endpoint.publicKey,
       JSON.stringify(payload),
       this.log,
+      { allowed: this.transport.permit() },
     );
   }
 
@@ -305,20 +325,32 @@ export class ArgosClient {
     return this.consent.allowed();
   }
 
-  /** The visitor said yes. Events from here on are collected; the ones before
-   *  it are gone on purpose. */
+  /** The visitor said yes. Events from here on are collected, starting with the page
+   *  they are on; the ones before it are gone on purpose. */
   grantConsent(): void {
     const signal = this.consent.signal();
+    // Refused in another tab while this one was frozen: it has the old ids in memory.
+    if (this.consent.state() === 'denied') this.forget();
     this.consent.grant();
     this.log?.(signal ? `consent granted, overrides ${signal}` : 'consent granted');
     this.beat();
+    this.pageviews?.resume();
   }
 
   /** The visitor said no, and it sticks across installs that do not require a
-   *  gate — see `Consent.revoke`. */
+   *  gate — see `Consent.revoke`. Only the decision stays on the device. */
   revokeConsent(): void {
     this.consent.revoke();
+    this.forget();
     this.log?.('consent denied');
+  }
+
+  private forget(here?: boolean): void {
+    this.transport.discard(here);
+    this.identity.forget(here);
+    this.deprecations?.forget();
+    this.local.remove(HEARTBEAT_KEY, here);
+    this.page = undefined;
   }
 
   consentState(): ConsentState {

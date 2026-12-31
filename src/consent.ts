@@ -67,6 +67,21 @@ export class Consent {
     return this.state() === 'granted';
   }
 
+  /** Runs `then` when another tab of this site records a choice. Returns the undo. */
+  onOtherTab(then: (decision: string | null) => void): () => void {
+    const listener = (event: StorageEvent): void => {
+      if (event.key === DECISION) then(event.newValue);
+    };
+    try {
+      globalThis.addEventListener('storage', listener);
+      return () => {
+        globalThis.removeEventListener('storage', listener);
+      };
+    } catch {
+      return () => undefined;
+    }
+  }
+
   grant(): void {
     this.store.set(DECISION, 'granted');
   }

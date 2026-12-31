@@ -3,7 +3,8 @@ export type StorageKind = 'localStorage' | 'sessionStorage';
 export interface KeyValueStore {
   get(key: string): string | null;
   set(key: string, value: string): void;
-  remove(key: string): void;
+  /** `here`: only this tab's memory copy, for what another tab already removed. */
+  remove(key: string, here?: boolean): void;
   /** False unless localStorage backs it: sessionStorage or memory do not outlive the tab. */
   readonly persistent: boolean;
 }
@@ -45,8 +46,9 @@ export function createStore(kind: StorageKind): KeyValueStore {
         // Quota exceeded mid-session: memory already holds it, degrade quietly.
       }
     },
-    remove(key) {
+    remove(key, here) {
       memory.delete(key);
+      if (here) return;
       try {
         backing?.removeItem(key);
       } catch {

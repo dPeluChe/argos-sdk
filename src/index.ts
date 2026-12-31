@@ -107,15 +107,15 @@ export function flush(): Promise<void> {
 }
 
 /**
- * The correlation keys, or undefined before `init`. Call it per event rather
+ * The correlation keys, or undefined before `init` and without consent. Call it per event rather
  * than once: the session is renewed after 30 minutes of inactivity.
  */
 export function correlation(): Correlation | undefined {
-  return current?.correlation();
+  return current?.collecting() ? current.correlation() : undefined;
 }
 
 export function traceHeaders(): TraceHeaders | undefined {
-  return current?.traceHeaders();
+  return current?.collecting() ? current.traceHeaders() : undefined;
 }
 
 export function instrumentFetch(options?: InstrumentFetchOptions): () => void {

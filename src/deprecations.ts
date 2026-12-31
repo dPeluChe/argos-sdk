@@ -57,6 +57,11 @@ class Throttle {
     return this.read().includes(signature);
   }
 
+  clear(): void {
+    this.memory = [];
+    this.store.remove(SEEN_KEY);
+  }
+
   add(signature: string): void {
     this.memory = [...this.read(), signature].slice(-SEEN_MAX);
     this.store.set(SEEN_KEY, JSON.stringify(this.memory));
@@ -121,6 +126,11 @@ export class DeprecationCollector {
   start(): void {
     if (this.options.observer !== false) this.watchObserver();
     if (this.options.console !== false) this.wrapConsole();
+  }
+
+  /** Consent withdrawn: the warnings already seen in this tab are forgotten too. */
+  forget(): void {
+    this.throttle.clear();
   }
 
   stop(): void {
