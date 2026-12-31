@@ -1091,10 +1091,12 @@ const argos = initServer({ dsn: process.env.ARGOS_DSN })
 app.use((req, res, next) => {
   const visit = argos.visit(req.headers)
   if (visit) {
-    Sentry.getIsolationScope().setTags({
+    const ids = {
       argos_session_id: visit.spine.sessionId,
       argos_anon_id: visit.spine.anonId,
-    })
+    }
+    // Tags reach the errors, attributes the requests that Sentry 11 streams.
+    Sentry.getIsolationScope().setTags(ids).setAttributes(ids)
   }
   next()
 })
@@ -1105,9 +1107,9 @@ app.use((req, res, next) => {
 - Requests: Argos stores the ones the server answered (`op` `http.server`) and
   drops the rest; sample low and keep health routes out. Sentry 11 streams them
   by default, which Argos reads from 0.20.1 on: an older one stores none unless
-  `Sentry.init` has `traceLifecycle: 'static'`. Streaming also skips
-  `beforeSendTransaction` and the tags above, so the visit comes from the
-  `baggage` header alone.
+  `Sentry.init` has `traceLifecycle: 'static'`. A streamed request carries no
+  tags and skips `beforeSendTransaction`: name the service of a project with
+  several as an attribute, `Sentry.getGlobalScope().setAttributes({ service: 'api' })`.
 - Fetch-style servers (Hono, Workers): `argos.visit(request.headers)`.
 - Compiled from TypeScript or bundled: upload [source maps](#source-maps).
 

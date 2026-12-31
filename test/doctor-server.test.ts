@@ -36,15 +36,22 @@ it('is satisfied with a wired server, and wants no flush where nothing is sent',
 });
 
 it('says when Sentry 11 skips the hook that marks the healthchecks', () => {
-  const init = (options: string, dep = '@sentry/node') =>
-    check([dep], `import * as Sentry from '@sentry/node';\nSentry.init({ ${options} });`).join();
+  const init = (options: string, deps = ['@sentry/node'], build = {}) => {
+    const code = `import * as Sentry from '${deps[0]}';\nSentry.init({ ${options} });`;
+    return check(deps, code, build).filter((f) => f.endsWith('requests-hook'));
+  };
   const hook = 'dsn, tracesSampleRate: 1, beforeSendTransaction: argos.markProbe';
-  expect(init(hook)).toContain('todo requests-hook');
-  expect(init(`${hook}, ...rest`)).toContain('check requests-hook');
-  expect(init(`${hook}, traceLifecycle: mode`)).toContain('check requests-hook');
-  expect(init(`${hook}, traceLifecycle: 'static'`)).not.toContain('requests-hook');
-  expect(init('dsn, tracesSampleRate: 1')).not.toContain('requests-hook');
-  expect(init(hook, '@sentry/bun')).not.toContain('requests-hook');
+  expect(init(hook)).toEqual(['todo requests-hook']);
+  expect(init(`${hook}, traceLifecycle: 'stream'`)).toEqual(['todo requests-hook']);
+  expect(init(`${hook}, ...rest`)).toEqual(['check requests-hook']);
+  expect(init(`${hook}, traceLifecycle: mode`)).toEqual(['check requests-hook']);
+  expect(init(`${hook}, traceLifecycle: 'static'`)).toEqual([]);
+  expect(init('dsn, tracesSampleRate: 1')).toEqual([]);
+  expect(init('dsn, beforeSendTransaction: undefined')).toEqual([]);
+  // The version is of the package that starts, not of another one of Sentry.
+  expect(init(hook, ['@sentry/bun', '@sentry/node'])).toEqual([]);
+  const image = 'FROM node:24\nENV SENTRY_TRACE_LIFECYCLE=static\n';
+  expect(init(hook, undefined, { Dockerfile: image })).toEqual([]);
 });
 
 it('asks to flush what a request sends', () => {
