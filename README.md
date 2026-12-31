@@ -301,7 +301,7 @@ init({ projectId: '42', publicKey: 'a1b2c3d4e5f6', host: 'https://ingest.argos.d
 | `flush()`                            | Sends everything buffered; resolves when the queue drains                 |
 | `traceHeaders()`                     | `{ traceparent, baggage }` for one outbound request                       |
 | `instrumentFetch(options?)`          | Wraps `window.fetch` to attach those headers; returns the undo            |
-| `close()`                            | Detaches listeners and stops the timer                                    |
+| `close()`                            | Sends what is left, detaches listeners and stops the timer                |
 | `getClient()`                        | The active `ArgosClient`, or `undefined`                                  |
 
 Every call is a no-op before `init`. Analytics must never break the host app.

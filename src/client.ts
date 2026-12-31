@@ -373,6 +373,8 @@ export class ArgosClient {
     this.vitals?.stop();
     this.deprecations?.stop();
     this.transport.stop();
+    // A second init() closes this client, and the page it counted is not counted again.
+    void this.transport.flush();
   }
 
   private buildEvent(

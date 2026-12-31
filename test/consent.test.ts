@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   account,
   argosBeforeSend,
+  close,
   flush,
   getClient,
   grantConsent,
@@ -25,6 +26,9 @@ function sent(): string[] {
   );
   return calls;
 }
+
+// A client left open sends what it holds when the next test starts its own.
+afterEach(close);
 
 describe('the consent gate', () => {
   beforeEach(() => {

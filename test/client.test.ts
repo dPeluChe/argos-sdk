@@ -564,3 +564,16 @@ describe('init never breaking the host app', () => {
     expect(() => parseDsn('not-a-dsn-at-all')).toThrow(/argos: DSN/);
   });
 });
+
+describe('close', () => {
+  it('sends what is left, so a second init does not lose the page', async () => {
+    init({ dsn: DSN, autoPageviews: true });
+    init({ dsn: DSN, autoPageviews: true });
+    track('bought');
+    close();
+
+    await vi.waitFor(() => {
+      expect(sentEvents().map((event) => event.name)).toEqual(['pageview', 'bought']);
+    });
+  });
+});
