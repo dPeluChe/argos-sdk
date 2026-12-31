@@ -157,6 +157,12 @@ export const CHANGES: Record<string, Change[]> = {
       text: 'argos doctor asks for a pending update once. Nothing changes for the app itself.',
     },
   ],
+  '0.20.1': [
+    {
+      half: 'server',
+      text: 'Sentry 11 streams requests: set the ids of the visit as attributes too, and traceLifecycle static if you use markProbe.',
+    },
+  ],
 };
 
 export const RULES: Change[] = [
