@@ -4,13 +4,15 @@ import { serverChecks } from '../src/cli/doctor/checks/server.js';
 import type { App } from '../src/cli/doctor/repo.js';
 import { importsOf, sourceOf } from '../src/cli/doctor/source.js';
 
+const VERSIONS: Record<string, string> = { next: '^16.0.0', '@sentry/node': '^11.29.0' };
+
 function check(deps: string[], code: string, build: Record<string, string> = {}): string[] {
   const sources = [sourceOf('src/a.ts', code)];
   const app: App = {
     dir: '/x',
     label: '.',
     home: '.',
-    deps: Object.fromEntries(deps.map((name) => [name, name === 'next' ? '^16.0.0' : '1'])),
+    deps: Object.fromEntries(deps.map((name) => [name, VERSIONS[name] ?? '1'])),
     sources,
     imports: sources.flatMap(importsOf),
     build: Object.entries(build).map(([path, text]) => sourceOf(path, text)),
@@ -31,6 +33,18 @@ const visit = argos.visit(req.headers);`;
 
 it('is satisfied with a wired server, and wants no flush where nothing is sent', () => {
   expect(check(['express'], NODE)).toEqual(['ok server-errors', 'ok server-visit', 'ok requests']);
+});
+
+it('says when Sentry 11 skips the hook that marks the healthchecks', () => {
+  const init = (options: string, dep = '@sentry/node') =>
+    check([dep], `import * as Sentry from '@sentry/node';\nSentry.init({ ${options} });`).join();
+  const hook = 'dsn, tracesSampleRate: 1, beforeSendTransaction: argos.markProbe';
+  expect(init(hook)).toContain('todo requests-hook');
+  expect(init(`${hook}, ...rest`)).toContain('check requests-hook');
+  expect(init(`${hook}, traceLifecycle: mode`)).toContain('check requests-hook');
+  expect(init(`${hook}, traceLifecycle: 'static'`)).not.toContain('requests-hook');
+  expect(init('dsn, tracesSampleRate: 1')).not.toContain('requests-hook');
+  expect(init(hook, '@sentry/bun')).not.toContain('requests-hook');
 });
 
 it('asks to flush what a request sends', () => {

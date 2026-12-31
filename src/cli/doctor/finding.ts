@@ -43,6 +43,7 @@ export const IDS = new Set([
   'release',
   'release-differs',
   'requests',
+  'requests-hook',
   'sdk-installed',
   'sdk-source',
   'sdk-version',

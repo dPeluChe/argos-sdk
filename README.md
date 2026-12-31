@@ -458,6 +458,7 @@ const argos = initServer({ dsn: process.env.ARGOS_DSN, probes: ['/healthz'] });
 
 Sentry.init({
   dsn: process.env.ARGOS_DSN,
+  traceLifecycle: 'static', // Sentry 11 skips the next hook without it
   beforeSendTransaction: argos.markProbe, // tag and trace data `argos.probe`
   beforeSendLog: argos.markProbeLog, // logs whose `url.path` attribute matches
 });
@@ -1101,8 +1102,12 @@ app.use((req, res, next) => {
 
 - Scrub: leave `sendDefaultPii` off and attach no request bodies; they carry
   passwords and tokens.
-- Requests: Argos stores a transaction whose `op` is `http.server` as a
-  request and drops the others; sample low and keep health routes out.
+- Requests: Argos stores the ones the server answered (`op` `http.server`) and
+  drops the rest; sample low and keep health routes out. Sentry 11 streams them
+  by default, which Argos reads from 0.20.1 on: an older one stores none unless
+  `Sentry.init` has `traceLifecycle: 'static'`. Streaming also skips
+  `beforeSendTransaction` and the tags above, so the visit comes from the
+  `baggage` header alone.
 - Fetch-style servers (Hono, Workers): `argos.visit(request.headers)`.
 - Compiled from TypeScript or bundled: upload [source maps](#source-maps).
 
