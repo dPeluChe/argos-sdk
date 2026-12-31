@@ -152,7 +152,10 @@ export const CHANGES: Record<string, Change[]> = {
     },
   ],
   '0.20.0': [
-    { half: 'browser', text: 'argos doctor asks for a pending update once. Nothing changes for the app itself.' },
+    {
+      half: 'browser',
+      text: 'argos doctor asks for a pending update once. Nothing changes for the app itself.',
+    },
   ],
 };
 
