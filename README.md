@@ -143,7 +143,19 @@ is sent until `grantConsent()` — the check sits in front of building an event,
 because building one is what creates and persists the anonymous id.
 
 Events from before a yes are **dropped, not buffered**: holding them until
-consent arrives is still having collected them before it did.
+consent arrives is still having collected them before it did. The page the
+visitor is on when they agree does count, from that moment: `autoPageviews`
+reports it by itself, and an app that sends its own page views calls
+`pageview()` again.
+
+### Withdrawing it
+
+`revokeConsent()` leaves only the decision (`argos.consent`) on the device. It
+removes the ids of the visitor, the visit, the user and the account, and drops
+the events that had not left yet, retries included. An event already on its way
+may still arrive. Other open tabs stop too, and a visitor who agrees again
+gets new ids. An app that starts with a refusal already stored cleans up what
+versions before 0.20.2 left behind.
 
 ### Global Privacy Control and Do Not Track
 

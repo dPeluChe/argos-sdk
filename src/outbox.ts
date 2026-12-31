@@ -83,6 +83,10 @@ export class Outbox {
     return events;
   }
 
+  clear(): void {
+    this.store.remove(OUTBOX);
+  }
+
   private read(): ArgosEvent[] {
     const raw = this.store.get(OUTBOX);
     if (!raw) return [];

@@ -138,6 +138,19 @@ later calls `grantConsent()` is the only thing that opens the gate. Sentry
 correlation and fetch trace headers are gated by `ArgosClient.collecting()`
 because both create the `anon_id`.
 
+### Withdrawing consent
+
+`revokeConsent()` forgets the ids and calls `Transport.discard()`, which aborts
+the request between two attempts and empties the buffer and the outbox. The
+transport also asks `allowed()` before it sends or writes anything, because the
+refusal may come from another tab, which only shares `localStorage`. That tab
+keeps the old ids in the memory copy of its store, so `grantConsent()` forgets
+again when it finds a refusal.
+
+A page dropped by the gate is not claimed (`forgetPages`), so the same page
+counts when consent arrives on it. Its props are read again at that moment:
+nothing read before the yes is kept.
+
 ### UUIDv7 monotonicity
 
 RFC 9562 offers several ways to keep v7 ids ordered inside one millisecond.

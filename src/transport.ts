@@ -180,6 +180,8 @@ export interface TransportConfig {
   /** Where a batch goes when the network refused it for good, and where the
    *  next visit looks first. Absent in tests that do not care. */
   outbox?: Outbox;
+  /** False once the visitor withdrew consent: nothing is sent or written down. */
+  allowed?: () => boolean;
   log?: Log | undefined;
 }
 
@@ -193,8 +195,30 @@ export class Transport {
   /** Cumulative, never reset: a broken endpoint should stay visible in the data. */
   dropped = 0;
   private reported = 0;
+  private cancel = new AbortController();
 
   constructor(private readonly config: TransportConfig) {}
+
+  /** Aborts when consent is withdrawn; replaced after, so read it per request. */
+  get signal(): AbortSignal {
+    return this.cancel.signal;
+  }
+
+  /** Forgets every event that has not left, the one between two attempts included. */
+  discard(): void {
+    this.cancel.abort();
+    this.cancel = new AbortController();
+    this.buffer.length = 0;
+    this.retrying = undefined;
+    this.config.outbox?.clear();
+  }
+
+  /** Read live: another tab may have withdrawn consent. */
+  private refused(): boolean {
+    if (this.config.allowed?.() !== false) return false;
+    this.discard();
+    return true;
+  }
 
   enqueue(event: ArgosEvent): void {
     if (!encodable(event)) {
@@ -220,6 +244,7 @@ export class Transport {
 
   start(): void {
     this.stop();
+    this.refused();
     // Whatever the last visit could not deliver goes out first: it is the
     // oldest, and the acceptance window it has to reach is a fixed distance
     // from now, not from when it was queued.
@@ -255,16 +280,21 @@ export class Transport {
 
   private async drain(): Promise<void> {
     let alone = 0;
-    while (this.buffer.length > 0) {
+    while (this.buffer.length > 0 && !this.refused()) {
+      const { signal } = this;
       const most = alone-- > 0 ? 1 : this.config.maxBatchSize;
       const batch = this.buffer.splice(0, fitting(this.buffer, 0, most));
       const { url, publicKey, log } = this.config;
       log?.(`flush ${String(batch.length)} via fetch`);
       const last = await send(url, publicKey, () => encode(batch), log, false, {
+        signal,
         onRetry: () => {
+          if (this.refused()) return false;
           this.retrying ??= { batch, kept: false };
+          return true;
         },
       });
+      if (signal.aborted) continue;
       this.retrying = undefined;
       if (arrived(last)) continue;
       if (last.status === 413 && batch.length > 1) {
@@ -304,6 +334,7 @@ export class Transport {
    * `Access-Control-Allow-Origin: *` fails, and the batch is silently dropped.
    */
   flushOnUnload(): void {
+    if (this.refused()) return;
     if (this.retrying && !this.retrying.kept) {
       // Its next attempt may never run. If it does, ingest drops the duplicate.
       this.save(this.retrying.batch);
@@ -340,7 +371,7 @@ export class Transport {
   }
 
   private save(events: ArgosEvent[]): void {
-    if (events.length === 0) return;
+    if (events.length === 0 || this.refused()) return;
     this.config.log?.(`outbox kept ${String(events.length)}`);
     this.config.outbox?.save(events);
   }

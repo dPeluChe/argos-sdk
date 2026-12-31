@@ -114,4 +114,12 @@ export class Identity {
     this.local.remove(USER_ID);
     this.local.remove(ACCOUNT_ID);
   }
+
+  /** Consent withdrawn: nothing that recognises this browser stays on it. */
+  forget(): void {
+    this.clearUser();
+    this.local.remove(VISITOR_ID);
+    this.local.remove(ANON_ID);
+    for (const key of [SESSION_ID, SEEN_AT, STARTED_AT, ENTRY_SENT]) this.session.remove(key);
+  }
 }

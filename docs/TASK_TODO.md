@@ -24,6 +24,9 @@ Audit of 2026-10-22, read from code (no bundle or payload measured). Order is pr
   - Related: argos-workers (owner, ingest), argos-backend (read).
 - [ ] **Decision: stable or rotating `anon_id`, and an optional cookieless mode.** The SDK owns it. Today `anon_id` lives in browser storage (`src/session.ts`). Cookieless mode would hash a rotating salt with user agent plus IP, like Plausible and Umami. It has legal consequences in the EU. Decide before the schema hardens. (added: 2026-10-15)
   - Related: argos-workers (sessionizer midnight bridge).
+- [ ] **Count visits without consent, with nothing on the device.** Asked for by Cameraman; waits for the owner's yes and comes after 0.20.x. An option, off by default: while consent is pending or refused, send the path, the referrer's domain, utm/ref, outbound clicks, downloads and pages not found, with no id at all. GPC and Do Not Track still send nothing. (added: 2026-12-31)
+  - Ingest refuses a `product` event without `session_id`, `anon_id` and `trace_id`, and random ids would inflate visitors: it needs its own kind and table, like `ai_visit`. Order: argos-workers, argos-backend, argos-frontend, then the SDK.
+  - It counts entries, not people: a reload may count twice.
 - [ ] **RB-1: point 2 or 3 of the lab's 18 applications at a real instance for 7 days** (not all 18). Human validation of the SDK integration; procedure in `../../docs/GUIDES/VALIDATION_RUNBOOKS.md`. (added: 2026-10-15)
   - Related: argos-sdk-demo (reference integration), argos-workers and argos-backend (the instance under test).
 
