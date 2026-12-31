@@ -107,7 +107,7 @@ export function lastPage(): string | undefined {
   return lastKey;
 }
 
-/** Test seam: a new document. */
+/** The next page is a first one: a new document in tests, or a page dropped for lack of consent. */
 export function forgetPages(): void {
   lastKey = undefined;
 }
@@ -174,6 +174,13 @@ export class PageviewTracker {
     this.cancel();
     this.restore?.();
     this.restore = undefined;
+  }
+
+  /** Consent arrived on a page that was not reported: it counts from now. */
+  resume(): void {
+    const document = globalThis.document as (Document & { prerendering?: boolean }) | undefined;
+    if (!this.restore || document?.prerendering === true) return;
+    if (lastPage() === undefined) this.capture();
   }
 
   /** Reports the route that is pending now, if any: before a track() or when the page hides. */
