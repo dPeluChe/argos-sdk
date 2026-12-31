@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   account,
   close,
+  correlation,
   flush,
   grantConsent,
   identify,
@@ -9,6 +10,7 @@ import {
   pageview,
   revokeConsent,
   track,
+  traceHeaders,
 } from '../src/index.js';
 import { Outbox } from '../src/outbox.js';
 import { createStore } from '../src/storage.js';
@@ -30,6 +32,15 @@ function sentNames(): string[] {
   });
 }
 
+/** What another tab does: only the storage and its event reach this one. */
+function otherTab(decision: 'granted' | 'denied'): void {
+  if (decision === 'denied') localStorage.clear();
+  localStorage.setItem('argos.consent', decision);
+  globalThis.dispatchEvent(
+    Object.assign(new Event('storage'), { key: 'argos.consent', newValue: decision }),
+  );
+}
+
 function leave(): void {
   globalThis.dispatchEvent(new Event('pagehide'));
 }
@@ -49,6 +60,7 @@ function waiting(name: string): ArgosEvent {
 
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
   bodies = [];
   answer = () => Promise.resolve(new Response('{}', { status: 202 }));
   vi.stubGlobal(
@@ -134,17 +146,61 @@ describe('withdrawing consent', () => {
     expect(stored()).toEqual(['argos.consent']);
   });
 
-  it('is obeyed by a tab that still holds events', async () => {
+  it('stops the retries of the heartbeat', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2030-01-01T10:00:00Z'));
+    answer = () => Promise.resolve(new Response('', { status: 503 }));
     init({ dsn: DSN, requireConsent: true });
     grantConsent();
-    track('bought');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(bodies).toHaveLength(1);
 
-    localStorage.setItem('argos.consent', 'denied');
+    revokeConsent();
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(bodies).toHaveLength(1);
+  });
+
+  it('does not send later, under a new yes, what was collected before the refusal', async () => {
+    vi.useFakeTimers();
+    init({ dsn: DSN, requireConsent: true, heartbeat: false });
+    grantConsent();
+    answer = () => Promise.resolve(new Response('', { status: 503 }));
+    track('bought');
+    void flush();
+    await vi.advanceTimersByTimeAsync(0);
+    revokeConsent();
+    grantConsent();
+    bodies = [];
+    await vi.advanceTimersByTimeAsync(120_000);
     leave();
-    await flush();
 
     expect(sentNames()).not.toContain('bought');
-    expect(localStorage.getItem('argos.outbox')).toBeNull();
+  });
+
+  it('gives no ids to who asks for them', () => {
+    init({ dsn: DSN, requireConsent: true });
+    grantConsent();
+    expect(correlation()).toBeDefined();
+    expect(traceHeaders()).toBeDefined();
+
+    revokeConsent();
+
+    expect(correlation()).toBeUndefined();
+    expect(traceHeaders()).toBeUndefined();
+    expect(stored()).toEqual(['argos.consent']);
+  });
+
+  it('forgets the warnings already seen in the tab', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    init({ dsn: DSN, requireConsent: true, deprecations: true });
+    grantConsent();
+    console.warn('oldThing is deprecated, use newThing instead');
+    expect(sessionStorage.getItem('argos.deprecations.seen')).not.toBeNull();
+
+    revokeConsent();
+
+    expect(sessionStorage.length).toBe(0);
   });
 
   it('cleans up at the next start what an older version left behind', async () => {
@@ -160,20 +216,75 @@ describe('withdrawing consent', () => {
     expect(bodies).toEqual([]);
   });
 
-  it('gives new ids to a visitor who agrees again, also after refusing in another tab', () => {
+  it('gives new ids to a visitor who agrees again', () => {
     init({ dsn: DSN, requireConsent: true });
     grantConsent();
     track('first');
     const before = localStorage.getItem('argos.anon_id');
 
-    localStorage.clear();
-    localStorage.setItem('argos.consent', 'denied');
+    revokeConsent();
     grantConsent();
     track('second');
 
     const after = localStorage.getItem('argos.anon_id');
     expect(after).not.toBeNull();
     expect(after).not.toBe(before);
+  });
+});
+
+describe('a refusal in another tab', () => {
+  it('is obeyed by a tab that still holds events, with or without the notice of it', async () => {
+    init({ dsn: DSN, requireConsent: true });
+    grantConsent();
+    track('bought');
+
+    localStorage.setItem('argos.consent', 'denied');
+    leave();
+    await flush();
+
+    expect(sentNames()).not.toContain('bought');
+    expect(localStorage.getItem('argos.outbox')).toBeNull();
+  });
+
+  it('stops the retries of this one', async () => {
+    vi.useFakeTimers();
+    init({ dsn: DSN, requireConsent: true, heartbeat: false });
+    grantConsent();
+    answer = () => Promise.resolve(new Response('', { status: 503 }));
+    track('bought');
+    identify('user-1');
+    void flush();
+    await vi.advanceTimersByTimeAsync(0);
+    bodies = [];
+
+    localStorage.setItem('argos.consent', 'denied');
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(bodies).toEqual([]);
+  });
+
+  it('leaves no old id in this one, even when that tab agreed again', () => {
+    init({ dsn: DSN, requireConsent: true });
+    grantConsent();
+    identify('user-1');
+    track('first');
+    const before = localStorage.getItem('argos.anon_id');
+
+    otherTab('denied');
+    otherTab('granted');
+
+    expect(correlation()?.argos_user_id).toBeUndefined();
+    expect(correlation()?.argos_anon_id).not.toBe(before);
+  });
+
+  it('is no longer listened to after close', () => {
+    init({ dsn: DSN, requireConsent: true });
+    close();
+    localStorage.setItem('argos.anon_id', 'of another client');
+    globalThis.dispatchEvent(
+      Object.assign(new Event('storage'), { key: 'argos.consent', newValue: 'denied' }),
+    );
+    expect(localStorage.getItem('argos.anon_id')).toBe('of another client');
   });
 });
 
@@ -209,6 +320,15 @@ describe('the page where consent arrives', () => {
     grantConsent();
     await flush();
     revokeConsent();
+    grantConsent();
+    await flush();
+
+    expect(pageviews()).toHaveLength(1);
+  });
+
+  it('is counted in every open tab, whichever got the yes', async () => {
+    init({ dsn: DSN, requireConsent: true, autoPageviews: true });
+    otherTab('granted');
     grantConsent();
     await flush();
 

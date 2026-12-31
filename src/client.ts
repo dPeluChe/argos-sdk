@@ -73,12 +73,21 @@ export class ArgosClient {
     );
     this.transport.start();
     // Vitals report into the same batch the unload flush is about to send.
-    this.detach = onPageHidden(() => {
+    const unhook = onPageHidden(() => {
       this.pageviews?.flush();
       this.engagement?.flush();
       this.vitals?.finalize();
       this.transport.flushOnUnload();
     });
+    // The other tab cleaned the storage; the ids in this one's memory are left.
+    const unwatch = this.consent.onOtherTab((decision) => {
+      if (decision === 'denied') this.forget();
+      if (decision === 'granted') this.pageviews?.resume();
+    });
+    this.detach = () => {
+      unhook();
+      unwatch();
+    };
 
     if (options.engagement !== false) {
       this.engagement = new EngagementTracker((report) => {
@@ -150,6 +159,7 @@ export class ArgosClient {
       { environment: this.environment, release: this.release ?? null, runtime: 'browser' },
       '@argos/browser',
       this.log,
+      this.transport.permit(),
     );
   }
 
@@ -292,7 +302,7 @@ export class ArgosClient {
       this.endpoint.publicKey,
       JSON.stringify(payload),
       this.log,
-      { signal: this.transport.signal },
+      { allowed: this.transport.permit() },
     );
   }
 
@@ -318,13 +328,12 @@ export class ArgosClient {
    *  they are on; the ones before it are gone on purpose. */
   grantConsent(): void {
     const signal = this.consent.signal();
-    const already = this.consent.allowed();
-    // Refused in another tab: this one still has the old ids in memory.
+    // Refused in another tab while this one was frozen: it has the old ids in memory.
     if (this.consent.state() === 'denied') this.forget();
     this.consent.grant();
     this.log?.(signal ? `consent granted, overrides ${signal}` : 'consent granted');
     this.beat();
-    if (!already) this.pageviews?.resume();
+    this.pageviews?.resume();
   }
 
   /** The visitor said no, and it sticks across installs that do not require a
@@ -338,6 +347,7 @@ export class ArgosClient {
   private forget(): void {
     this.transport.discard();
     this.identity.forget();
+    this.deprecations?.forget();
     this.local.remove(HEARTBEAT_KEY);
     this.page = undefined;
   }

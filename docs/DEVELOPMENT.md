@@ -140,12 +140,15 @@ because both create the `anon_id`.
 
 ### Withdrawing consent
 
-`revokeConsent()` forgets the ids and calls `Transport.discard()`, which aborts
-the request between two attempts and empties the buffer and the outbox. The
-transport also asks `allowed()` before it sends or writes anything, because the
-refusal may come from another tab, which only shares `localStorage`. That tab
-keeps the old ids in the memory copy of its store, so `grantConsent()` forgets
-again when it finds a refusal.
+`revokeConsent()` forgets the ids and calls `Transport.discard()`, which empties
+the buffer and the outbox. Every request carries a `permit()`, asked before each
+attempt: it stops holding at a refusal, and a later yes does not bring it back.
+The transport also asks `allowed()` before it sends or writes anything, because
+the refusal may come from another tab, which only shares `localStorage`.
+
+A tab keeps the ids in the memory copy of its store too, so it listens to the
+`storage` event and forgets them when another one refuses. A frozen tab may miss
+the event: `grantConsent()` forgets again when it finds a refusal.
 
 A page dropped by the gate is not claimed (`forgetPages`), so the same page
 counts when consent arrives on it. Its props are read again at that moment:

@@ -54,6 +54,8 @@ export interface Limits {
   signal?: AbortSignal;
   /** Cuts a request that has not answered in this long; a retry may follow. */
   requestTimeoutMs?: number;
+  /** Asked before every attempt: false, and nothing more is sent. */
+  allowed?: () => boolean;
   /** Called when an attempt failed and another one is coming; `false` gives up instead. */
   onRetry?: (delayMs: number, failed: Attempt) => unknown;
 }
@@ -144,6 +146,10 @@ export async function deliverForAnswer(
   return arrived(last) ? (last.answer ?? null) : false;
 }
 
+function stopped(limits?: Limits): boolean {
+  return limits?.signal?.aborted === true || limits?.allowed?.() === false;
+}
+
 function arrived({ status }: Attempt): boolean {
   return status !== null && status < 400;
 }
@@ -158,13 +164,13 @@ async function send(
   limits?: Limits,
 ): Promise<Attempt> {
   for (let attempt = 0; ; attempt++) {
-    if (limits?.signal?.aborted) return { status: null, retryAfter: null };
+    if (stopped(limits)) return { status: null, retryAfter: null };
     // Ingest reads sent_at as the client clock: a stale one would skew the batch.
     const payload = typeof body === 'function' ? body() : body;
     const result = await post(url, publicKey, payload, log, read, limits);
     if (arrived(result)) return result;
     const plan = planRetry(result, attempt);
-    if (!plan.retry || limits?.signal?.aborted) return result;
+    if (!plan.retry || stopped(limits)) return result;
     if (limits?.onRetry?.(plan.delayMs, result) === false) return result;
     log?.(`retry ${String(attempt + 1)} in ${String(plan.delayMs)}ms`);
     await sleep(plan.delayMs, limits?.signal);
@@ -195,19 +201,20 @@ export class Transport {
   /** Cumulative, never reset: a broken endpoint should stay visible in the data. */
   dropped = 0;
   private reported = 0;
-  private cancel = new AbortController();
+  /** How many times consent was withdrawn: what was collected before stays unsent after a new yes. */
+  private refusals = 0;
 
   constructor(private readonly config: TransportConfig) {}
 
-  /** Aborts when consent is withdrawn; replaced after, so read it per request. */
-  get signal(): AbortSignal {
-    return this.cancel.signal;
+  /** For one request: true while the consent it was collected under holds. */
+  permit(): () => boolean {
+    const { refusals } = this;
+    return () => this.refusals === refusals && this.config.allowed?.() !== false;
   }
 
   /** Forgets every event that has not left, the one between two attempts included. */
   discard(): void {
-    this.cancel.abort();
-    this.cancel = new AbortController();
+    this.refusals += 1;
     this.buffer.length = 0;
     this.retrying = undefined;
     this.config.outbox?.clear();
@@ -281,21 +288,19 @@ export class Transport {
   private async drain(): Promise<void> {
     let alone = 0;
     while (this.buffer.length > 0 && !this.refused()) {
-      const { signal } = this;
+      const permit = this.permit();
       const most = alone-- > 0 ? 1 : this.config.maxBatchSize;
       const batch = this.buffer.splice(0, fitting(this.buffer, 0, most));
       const { url, publicKey, log } = this.config;
       log?.(`flush ${String(batch.length)} via fetch`);
       const last = await send(url, publicKey, () => encode(batch), log, false, {
-        signal,
+        allowed: permit,
         onRetry: () => {
-          if (this.refused()) return false;
           this.retrying ??= { batch, kept: false };
-          return true;
         },
       });
-      if (signal.aborted) continue;
       this.retrying = undefined;
+      if (!permit()) continue;
       if (arrived(last)) continue;
       if (last.status === 413 && batch.length > 1) {
         // Only one of them may be the problem.

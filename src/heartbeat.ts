@@ -102,6 +102,7 @@ export function sendHeartbeat(
   payload: Omit<HeartbeatPayload, 'sentry' | 'sdk'>,
   sdkName: string,
   log: Log | undefined,
+  allowed: () => boolean = () => true,
 ): void {
   const debug = log !== undefined;
   if (sent.get(sdkName) === period) return;
@@ -112,12 +113,9 @@ export function sendHeartbeat(
       sdk: { name: sdkName, version: __ARGOS_VERSION__ },
       sentry: detectSentry(),
     };
-    void deliverForAnswer(
-      heartbeatUrl(endpoint),
-      endpoint.publicKey,
-      JSON.stringify(body),
-      log,
-    ).then((answer) => {
+    void deliverForAnswer(heartbeatUrl(endpoint), endpoint.publicKey, JSON.stringify(body), log, {
+      allowed,
+    }).then((answer) => {
       log?.(`heartbeat ${answer === false ? 'failed' : 'delivered'}`);
       const notice = updateNotice(__ARGOS_VERSION__, answer, {
         debug,
