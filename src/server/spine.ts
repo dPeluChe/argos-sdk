@@ -27,6 +27,7 @@ export interface Spine {
 export type HeaderSource =
   { get(name: string): string | null | undefined } | Record<string, unknown>;
 
+const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/;
 
 export function header(source: HeaderSource, name: string): string | undefined {
@@ -78,6 +79,8 @@ export function spineFrom(headers: HeaderSource): Spine | undefined {
   // All three or none: a partial spine is refused by the database anyway, and
   // failing here is cheaper and says why.
   if (!sessionId || !anonId) return undefined;
+  // Anybody can write a header: what is not an id only gets the event refused.
+  if (!UUID.test(sessionId) || !UUID.test(anonId)) return undefined;
 
   // Destructured, so the compiler carries the pattern's guarantee instead of
   // needing an assertion that says the same thing less honestly.

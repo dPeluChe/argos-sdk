@@ -1,4 +1,4 @@
-import { nameList, withoutSecrets } from './secrets.js';
+import { nameList, withoutSecrets, withoutSecretsInText } from './secrets.js';
 import type { AutoPageviewOptions, Props } from './types.js';
 
 /** Campaign and click-id parameters: they change the URL without changing the page. */
@@ -44,6 +44,12 @@ function rawKey(
   const search = kept.length > 0 ? `?${new URLSearchParams(kept).toString()}` : '';
   const hash = options.hashMode === true ? location.hash : '';
   return `${location.pathname}${search}${hash}`;
+}
+
+/** The title as it may be sent: a link inside it loses its secrets, like any other. */
+export function pageTitle(options: AutoPageviewOptions = {}): string | undefined {
+  const title = (globalThis.document as Document | undefined)?.title;
+  return title && options.title !== false ? withoutSecretsInText(title) : undefined;
 }
 
 type HistoryMethod = 'pushState' | 'replaceState';
@@ -218,7 +224,8 @@ export class PageviewTracker {
 
     const document = globalThis.document as Document | undefined;
     const props: Props = { path: withoutSecrets(key) };
-    if (document?.title) props.title = document.title;
+    const title = pageTitle(this.options);
+    if (title) props.title = title;
     // `document.referrer` never changes on SPA navigation, and a same-site one
     // is a new tab of this app, not a source.
     if (previous === undefined) {

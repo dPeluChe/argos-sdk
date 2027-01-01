@@ -79,6 +79,8 @@ export interface AutoPageviewOptions {
    * The first load, a bfcache restore and a prerender activation never wait.
    */
   settleMs?: number;
+  /** Send `document.title`. On by default; turn it off when titles name people or private things. */
+  title?: boolean;
 }
 
 /** Fine-tuning for `deprecations`. Both capturers are on unless turned off. */
@@ -105,7 +107,7 @@ export interface InitOptions {
   flushIntervalMs?: number;
   /** Defaults to 50. */
   maxBatchSize?: number;
-  /** Defaults to 1000. Oldest events are dropped past this. */
+  /** Defaults to 1000, and to 10000 in `initServer`. Oldest events are dropped past this. */
   maxBufferSize?: number;
   /** Emit a `pageview` on load and on SPA navigation. Off by default. */
   autoPageviews?: boolean | AutoPageviewOptions;

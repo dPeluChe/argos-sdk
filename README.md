@@ -367,7 +367,13 @@ export async function POST(request: Request) {
 what another `flush()` was sending, and takes about a minute at most. When Argos
 is busy or out of reach it resolves `false` and keeps up to 1000 events for the
 next `flush()`, so an order is not lost to a short outage; a process that ends
-before then loses them. It never rejects.
+before then loses them. It never rejects. At most 10,000 events wait for a `flush()`
+(`maxBufferSize`): past that the oldest go, `argos.dropped` counts them, and the next
+event carries the count as `argos.dropped_events`.
+
+The visit comes from headers that anybody can write, like any analytics a browser
+sends. A malformed id is ignored, but a caller who knows somebody's session id can
+file events under it. Use the visit for analytics, never to decide who the user is.
 
 `initServer` takes `debug: true` too, and then logs each request's visit (or
 why there was none), each flush's result and the startup heartbeat's.
@@ -686,12 +692,13 @@ a login…) is sent as `[Filtered]`, there, in the referrer and in a link inside
 A `replaceState` that only rewrites campaign parameters is therefore the same
 page, not a second pageview.
 
-| Option              | Default   | Notes                                                              |
-| ------------------- | --------- | ------------------------------------------------------------------ |
-| `extraIgnoreParams` | `[]`      | Parameters to ignore besides the built-in list                     |
-| `ignoreParams`      | click ids | Replaces the built-in list; `utm_*` is always ignored on top of it |
-| `hashMode`          | `false`   | Make the hash part of the identity, for hash-based routers         |
-| `settleMs`          | `300`     | Quiet time before a navigation is reported; `0` reports each one   |
+| Option              | Default   | Notes                                                                    |
+| ------------------- | --------- | ------------------------------------------------------------------------ |
+| `extraIgnoreParams` | `[]`      | Parameters to ignore besides the built-in list                           |
+| `ignoreParams`      | click ids | Replaces the built-in list; `utm_*` is always ignored on top of it       |
+| `hashMode`          | `false`   | Make the hash part of the identity, for hash-based routers               |
+| `settleMs`          | `300`     | Quiet time before a navigation is reported; `0` reports each one         |
+| `title`             | `true`    | Send `document.title`; `false` when titles name people or private things |
 
 Ignoring a parameter only says it is the same page: an error still carries the
 whole URL. To hide a value, use `secretParams`.
@@ -717,7 +724,7 @@ you name (`ref`) is left out of the attribution. With `autoPageviews` two folios
 are still two pageviews, under one path.
 
 Not covered: the text of an error message or of a `deprecation`, the `extra` and
-`contexts` of an error, the page title, what you pass to `track()`, a value in the
+`contexts` of an error, a page title that is not a link (see `title` in `autoPageviews`), what you pass to `track()`, a value in the
 path itself (`/orders/A-91`), traces, and errors captured before `init()`, which
 only lose the names Argos knows.
 

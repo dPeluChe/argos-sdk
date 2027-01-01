@@ -8,7 +8,7 @@ const HEADERS = {
     'argos.session_id=0192f3a7-1c2e-7c31-9a1e-6f0b8c2d4e5a,argos.anon_id=3f2504e0-4f89-11d3-9a0c-0305e82c3301',
 };
 
-let sent: { event_id: string; name: string }[][];
+let sent: { event_id: string; name: string; props?: unknown }[][];
 let answers: (() => Promise<Response>)[];
 
 const answer =
@@ -113,6 +113,15 @@ describe('a flush ingest could not take', () => {
     expect(await argos.flush()).toBe(true);
     expect(sent[1]).toHaveLength(1_000);
     expect(names(1)[0]).toBe('event_200');
+  });
+
+  it('holds a bounded number of events when nobody flushes, and says what it dropped', async () => {
+    const argos = initServer({ dsn: DSN, heartbeat: false, maxBufferSize: 3 });
+    for (let i = 0; i < 5; i++) argos.visit(HEADERS)?.track(`event_${String(i)}`);
+    expect(argos.dropped).toBe(2);
+    expect(await argos.flush()).toBe(true);
+    expect(names(0)).toEqual(['event_2', 'event_3', 'event_4']);
+    expect(sent[0]?.at(-1)?.props).toEqual({ 'argos.dropped_events': 2 });
   });
 
   it('splits what one request cannot carry', async () => {

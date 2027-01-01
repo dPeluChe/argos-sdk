@@ -65,6 +65,9 @@ const BATCH_BYTES = 900_000;
 /** Kept for the next flush when ingest is out of reach; the oldest go first. */
 const KEPT_EVENTS = 1_000;
 
+/** What waits for a `flush()` at most, when `maxBufferSize` does not say. */
+const MAX_PENDING = 10_000;
+
 /** How many events from the start fit one request; one over the budget goes alone. */
 function fitting(events: ArgosEvent[]): number {
   let bytes = 0;
@@ -98,6 +101,10 @@ export class ArgosServer {
   private pending: ArgosEvent[] = [];
   private readonly flushing = new Set<Promise<boolean>>();
   private busyUntil = 0;
+  private readonly maxPending: number;
+  /** Events given up on since the start: too many were waiting, or not JSON. */
+  dropped = 0;
+  private reported = 0;
   private beatTimer?: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
   private ownsBeat = false;
@@ -110,6 +117,7 @@ export class ArgosServer {
     this.environment = options.environment ?? 'production';
     this.release = options.release;
     this.probes = options.probes ?? [];
+    this.maxPending = options.maxBufferSize ?? MAX_PENDING;
     if (options.heartbeat !== false && !beat.running) {
       beat.running = true;
       this.ownsBeat = true;
@@ -280,12 +288,22 @@ export class ArgosServer {
       JSON.stringify(event);
     } catch {
       // A BigInt or a circular object: kept, it would lose every event sent with it.
+      this.dropped += 1;
       this.log?.(`drop ${event.name}: its props are not JSON`);
       return;
     }
     const left = fit(event);
     if (left.length > 0) this.log?.(`${left.join(', ')} over 200 bytes: left out`);
     this.log?.(`queue ${event.kind} ${event.name}`);
+    if (this.pending.length >= this.maxPending) {
+      this.log?.(`drop oldest: ${String(this.pending.length)} wait for a flush()`);
+      this.pending.shift();
+      this.dropped += 1;
+    }
+    if (this.dropped > this.reported) {
+      this.reported = this.dropped;
+      event.props = { ...event.props, 'argos.dropped_events': this.dropped };
+    }
     this.pending.push(event);
   }
 
@@ -360,6 +378,7 @@ export class ArgosServer {
       a.event_time < b.event_time ? -1 : Number(a.event_time > b.event_time),
     );
     const extra = Math.max(0, queue.length - KEPT_EVENTS);
+    this.dropped += extra;
     if (extra > 0) this.log?.(`drop ${String(extra)} oldest: ingest has been out of reach`);
     this.pending = queue.slice(extra);
   }

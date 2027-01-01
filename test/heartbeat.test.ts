@@ -316,6 +316,13 @@ describe('updateNotice', async () => {
     vi.stubGlobal('fetch', fetchMock);
   });
 
+  it.each(['9.0.0; rm -rf ~', '9.0.0 && x', '$(x)', '9.0', 'v9.0.0', '9.0.0\n', '9.0.0-a b'])(
+    'never puts %j in the command it suggests',
+    (latest_sdk) => {
+      expect(updateNotice('0.8.13', { latest_sdk }, { ...visitor, debug: true })).toBeNull();
+    },
+  );
+
   it('ignores an answer without a version', () => {
     expect(updateNotice('0.8.13', null, { ...visitor, debug: true })).toBeNull();
     expect(updateNotice('0.8.13', { accepted: 1 }, { ...visitor, debug: true })).toBeNull();

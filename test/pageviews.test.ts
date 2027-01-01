@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { claimPage, pageKey, PageviewTracker } from '../src/pageviews.js';
+import { ArgosClient } from '../src/client.js';
+import { claimPage, pageKey, pageTitle, PageviewTracker } from '../src/pageviews.js';
 import type { Props } from '../src/types.js';
 
 const originalPushState = globalThis.history.pushState;
@@ -69,6 +70,31 @@ describe('PageviewTracker', () => {
   afterEach(() => {
     globalThis.history.pushState = originalPushState;
     globalThis.history.replaceState = originalReplaceState;
+  });
+
+  it('sends a title without the secrets of a link in it, or none when told so', () => {
+    document.title = 'Reset https://app.test/r?token=letmein now';
+    expect(pageTitle()).toBe('Reset https://app.test/r?token=[Filtered] now');
+    expect(pageTitle({ title: false })).toBeUndefined();
+    const { tracker, emitted } = newTracker({ title: false });
+    tracker.start();
+    expect(emitted).toEqual([{ path: '/' }]);
+    tracker.stop();
+  });
+
+  it('does not send it either when a router sets the title after the navigation', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const options = { dsn: 'https://k@ingest.argos.dev/42', heartbeat: false, webVitals: false };
+    const client = new ArgosClient({ ...options, autoPageviews: { title: false, settleMs: 0 } });
+    globalThis.history.pushState({}, '', '/patients/7');
+    document.title = 'Ana';
+    await client.flush();
+    client.close();
+    vi.unstubAllGlobals();
+    const bodies = fetchMock.mock.calls.map((call) => (call[1] as RequestInit).body as string);
+    expect(bodies.join()).toContain('/patients/7');
+    expect(bodies.join()).not.toContain('Ana');
   });
 
   it('emits on start with the path, title and no previous path', () => {

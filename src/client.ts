@@ -5,7 +5,7 @@ import { ClickTracker, markedClick, type ClickReader } from './clicks.js';
 import { FrustrationTracker } from './frustration.js';
 import { linkReader, originAndPath } from './links.js';
 import { EngagementTracker, type EngagementReport } from './engagement.js';
-import { claimPage, forgetPages, PageviewTracker } from './pageviews.js';
+import { claimPage, forgetPages, pageTitle, PageviewTracker } from './pageviews.js';
 import { Consent, type ConsentState } from './consent.js';
 import { DeprecationCollector } from './deprecations.js';
 import { sendHeartbeat } from './heartbeat.js';
@@ -17,7 +17,14 @@ import { createStore, type KeyValueStore } from './storage.js';
 import { baggage, newTrace, traceparent, type TraceHeaders } from './trace.js';
 import { deliver, Transport } from './transport.js';
 import { VitalsCollector } from './vitals.js';
-import type { Correlation, ArgosEvent, IdentifyPayload, InitOptions, Props } from './types.js';
+import type {
+  AutoPageviewOptions,
+  Correlation,
+  ArgosEvent,
+  IdentifyPayload,
+  InitOptions,
+  Props,
+} from './types.js';
 
 const HEARTBEAT_KEY = 'argos.heartbeat';
 
@@ -39,6 +46,7 @@ export class ArgosClient {
   private readonly log: Log | undefined;
   private readonly local: KeyValueStore;
   private readonly heartbeat: boolean;
+  private readonly pageviewOptions: AutoPageviewOptions;
   private readonly trackVisitor: boolean;
 
   constructor(options: InitOptions) {
@@ -95,13 +103,11 @@ export class ArgosClient {
       });
     }
 
+    this.pageviewOptions = typeof options.autoPageviews === 'object' ? options.autoPageviews : {};
     if (options.autoPageviews) {
-      this.pageviews = new PageviewTracker(
-        (props) => {
-          this.emitPageview(props);
-        },
-        typeof options.autoPageviews === 'object' ? options.autoPageviews : {},
-      );
+      this.pageviews = new PageviewTracker((props) => {
+        this.emitPageview(props);
+      }, this.pageviewOptions);
       this.pageviews.start();
     }
 
@@ -227,7 +233,7 @@ export class ArgosClient {
     );
     // Routers set the title just after pushState; the event is still buffered.
     queueMicrotask(() => {
-      const title = (globalThis.document as Document | undefined)?.title;
+      const title = pageTitle(this.pageviewOptions);
       if (event?.props && title) event.props.title = title;
     });
     if (this.engagement) {

@@ -37,6 +37,13 @@ describe('lifting the visit off a request', () => {
     // A cron, a webhook, a curl. Handing these a made-up session id would put
     // a nightly job in the visitor count.
     expect(spineFrom({})).toBeUndefined();
+    for (const key of ['session_id', 'anon_id']) {
+      const baggage = headers().baggage.replace(
+        new RegExp(`argos.${key}=[^,]+`),
+        `argos.${key}=me`,
+      );
+      expect(spineFrom({ ...headers(), baggage })).toBeUndefined();
+    }
     expect(spineFrom({ traceparent: `00-${TRACE}-${SPAN}-01` })).toBeUndefined();
     expect(spineFrom(headers({ traceparent: 'garbage' }))).toBeUndefined();
   });
