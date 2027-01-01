@@ -70,6 +70,13 @@ every PR, on Node 20, 22 and 24:
 
 `make help` lists every target.
 
+`contract/wire.json` is what the browser, server and agents entries really send: paths,
+headers and bodies, recorded by `test/contract.test.ts` with fixed ids and time. When that
+test fails, the wire changed. If that was the intention, `npm run contract` records it
+again, and the same file goes to `internal/ingest/testdata/sdk_wire.json` in argos-workers,
+whose tests send it to the real handlers. The workspace compares both copies before a
+release.
+
 Dependency gates run in `.github/workflows/security.yml` on PRs, on `main`, and weekly, and are not part of `make check`: `npm run audit:prod` (`scripts/audit-gate.mjs`, over `npm audit --omit=dev`) fails on a high or critical advisory in a production dependency; `npm run license:check` (`scripts/license-gate.mjs`) fails on a production dependency whose license is outside the allowlist in the script, unless `.dependency-exceptions` has a row for that package, license and reason. The package has no production dependencies today, so both gates pass trivially until one is added.
 
 Pull requests run on GitHub's own machines and only `main` and the tags on our runner:

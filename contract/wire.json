@@ -1,0 +1,494 @@
+[
+  {
+    "name": "browser",
+    "path": "/api/42/identify/",
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Argos-Key": "PUBLIC_KEY"
+    },
+    "body": {
+      "anon_id": "f8ff060d-141b-4229-b037-3e454c535a61",
+      "user_id": "user-7"
+    }
+  },
+  {
+    "name": "browser",
+    "path": "/api/42/events/",
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Argos-Key": "PUBLIC_KEY"
+    },
+    "body": {
+      "sent_at": "2027-01-01T12:00:00.000Z",
+      "events": [
+        {
+          "event_id": "d9e0e7ee-f5fc-430a-9118-1f262d343b42",
+          "event_time": "2027-01-01T12:00:00.000Z",
+          "kind": "product",
+          "name": "pageview",
+          "session_id": "01a2d11f-0200-703e-959c-a3aab1b8bfc6",
+          "anon_id": "f8ff060d-141b-4229-b037-3e454c535a61",
+          "trace_id": "9ba2a9b0b7bec5ccd3dae1e8eff6fd04",
+          "span_id": "bac1c8cfd6dde4eb",
+          "environment": "staging",
+          "platform": "browser",
+          "release": "web@1.4.0",
+          "props": {
+            "path": "/precios?token=[Filtered]",
+            "visitor_id": "7c838a91-989f-46ad-b4bb-c2c9d0d7dee5",
+            "screen_width": 1024,
+            "screen_height": 768,
+            "viewport_width": 1024,
+            "viewport_height": 768,
+            "timezone": "America/Mexico_City",
+            "pageview_id": "1f262d34-3b42-4950-975e-656c737a8188"
+          }
+        },
+        {
+          "event_id": "555c636a-7178-4f86-8d94-9ba2a9b0b7be",
+          "event_time": "2027-01-01T12:00:00.000Z",
+          "kind": "product",
+          "name": "compra",
+          "session_id": "01a2d11f-0200-703e-959c-a3aab1b8bfc6",
+          "anon_id": "f8ff060d-141b-4229-b037-3e454c535a61",
+          "trace_id": "171e252c333a41484f565d646b727980",
+          "span_id": "363d444b52596067",
+          "environment": "staging",
+          "platform": "browser",
+          "user_id": "user-7",
+          "account_id": "acme",
+          "release": "web@1.4.0",
+          "props": {
+            "total": 12.5,
+            "moneda": "MXN"
+          }
+        },
+        {
+          "event_id": "b2b9c0c7-ced5-4ce3-aaf1-f8ff060d141b",
+          "event_time": "2027-01-01T12:00:00.000Z",
+          "kind": "product",
+          "name": "not_found",
+          "session_id": "01a2d11f-0200-703e-959c-a3aab1b8bfc6",
+          "anon_id": "f8ff060d-141b-4229-b037-3e454c535a61",
+          "trace_id": "747b828990979ea5acb3bac1c8cfd6dd",
+          "span_id": "939aa1a8afb6bdc4",
+          "environment": "staging",
+          "platform": "browser",
+          "user_id": "user-7",
+          "account_id": "acme",
+          "release": "web@1.4.0",
+          "props": {
+            "path": "/no-existe"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "browser, at the limit of each text",
+    "path": "/api/42/events/",
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Argos-Key": "PUBLIC_KEY"
+    },
+    "body": {
+      "sent_at": "2027-01-01T12:00:00.000Z",
+      "events": [
+        {
+          "event_id": "0f161d24-2b32-4940-874e-555c636a7178",
+          "event_time": "2027-01-01T12:00:00.000Z",
+          "kind": "product",
+          "name": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+          "session_id": "01a2d11f-0200-703e-959c-a3aab1b8bfc6",
+          "anon_id": "f8ff060d-141b-4229-b037-3e454c535a61",
+          "trace_id": "d1d8dfe6edf4fb020910171e252c333a",
+          "span_id": "f0f7fe050c131a21",
+          "environment": "staging",
+          "platform": "browser",
+          "release": "web@1.4.0",
+          "props": {
+            "texto": "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "browser, page closed",
+    "path": "/api/42/events/?argos_key=PUBLIC_KEY",
+    "headers": {
+      "Content-Type": "text/plain;charset=UTF-8"
+    },
+    "body": {
+      "sent_at": "2027-01-01T12:00:00.000Z",
+      "events": [
+        {
+          "event_id": "6c737a81-888f-469d-a4ab-b2b9c0c7ced5",
+          "event_time": "2027-01-01T12:00:00.000Z",
+          "kind": "product",
+          "name": "leaving",
+          "session_id": "01a2d11f-0200-703e-959c-a3aab1b8bfc6",
+          "anon_id": "f8ff060d-141b-4229-b037-3e454c535a61",
+          "trace_id": "2e353c434a51585f666d747b82899097",
+          "span_id": "4d545b626970777e",
+          "environment": "staging",
+          "platform": "browser",
+          "release": "web@1.4.0"
+        },
+        {
+          "event_id": "c9d0d7de-e5ec-43fa-8108-0f161d242b32",
+          "event_time": "2027-01-01T12:00:00.000Z",
+          "kind": "product",
+          "name": "web_vital",
+          "session_id": "01a2d11f-0200-703e-959c-a3aab1b8bfc6",
+          "anon_id": "f8ff060d-141b-4229-b037-3e454c535a61",
+          "trace_id": "8b9299a0a7aeb5bcc3cad1d8dfe6edf4",
+          "span_id": "aab1b8bfc6cdd4db",
+          "environment": "staging",
+          "platform": "browser",
+          "release": "web@1.4.0",
+          "props": {
+            "metric": "CLS",
+            "value": 0,
+            "rating": "good",
+            "path": "/"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "browser, page closed",
+    "path": "/api/42/heartbeat/",
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Argos-Key": "PUBLIC_KEY"
+    },
+    "body": {
+      "environment": "staging",
+      "release": "web@1.4.0",
+      "runtime": "browser",
+      "sdk": {
+        "name": "@argos/browser",
+        "version": "0.0.0"
+      },
+      "sentry": null
+    }
+  },
+  {
+    "name": "server",
+    "path": "/api/42/heartbeat/",
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Argos-Key": "PUBLIC_KEY"
+    },
+    "body": {
+      "environment": "staging",
+      "release": "api@2.0.0",
+      "runtime": "node",
+      "interval_seconds": 60,
+      "sdk": {
+        "name": "@argos/browser/server",
+        "version": "0.0.0"
+      },
+      "sentry": null
+    }
+  },
+  {
+    "name": "server",
+    "path": "/api/42/events/",
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Argos-Key": "PUBLIC_KEY"
+    },
+    "body": {
+      "sent_at": "2027-01-01T12:00:00.000Z",
+      "events": [
+        {
+          "event_id": "e8eff6fd-040b-4219-a027-2e353c434a51",
+          "event_time": "2027-01-01T12:00:00.000Z",
+          "kind": "product",
+          "name": "order_placed",
+          "session_id": "0192f3a7-1c2e-7c31-9a1e-6f0b8c2d4e5a",
+          "anon_id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "span_id": "070e151c232a3138",
+          "environment": "staging",
+          "platform": "server",
+          "release": "api@2.0.0",
+          "props": {
+            "total": 12.5
+          }
+        },
+        {
+          "event_id": "262d343b-4249-4057-9e65-6c737a81888f",
+          "event_time": "2027-01-01T12:00:00.000Z",
+          "kind": "ai_visit",
+          "name": "ai_visit",
+          "environment": "staging",
+          "platform": "server",
+          "props": {
+            "path": "/docs/start",
+            "user_agent": "Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)"
+          },
+          "release": "api@2.0.0"
+        }
+      ]
+    }
+  },
+  {
+    "name": "agents",
+    "path": "/api/42/heartbeat/",
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Argos-Key": "PUBLIC_KEY"
+    },
+    "body": {
+      "environment": "staging",
+      "release": "agent@1.0.0",
+      "runtime": "node",
+      "sdk": {
+        "name": "@argos/browser/agents",
+        "version": "0.0.0"
+      },
+      "sentry": null
+    }
+  },
+  {
+    "name": "agents",
+    "path": "/api/42/v1/traces",
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Argos-Key": "PUBLIC_KEY"
+    },
+    "body": {
+      "resourceSpans": [
+        {
+          "resource": {
+            "attributes": [
+              {
+                "key": "service.name",
+                "value": {
+                  "stringValue": "argos-agents"
+                }
+              },
+              {
+                "key": "deployment.environment.name",
+                "value": {
+                  "stringValue": "staging"
+                }
+              },
+              {
+                "key": "telemetry.sdk.name",
+                "value": {
+                  "stringValue": "@argos/browser"
+                }
+              },
+              {
+                "key": "telemetry.sdk.language",
+                "value": {
+                  "stringValue": "nodejs"
+                }
+              },
+              {
+                "key": "telemetry.sdk.version",
+                "value": {
+                  "stringValue": "0.0.0"
+                }
+              },
+              {
+                "key": "service.version",
+                "value": {
+                  "stringValue": "agent@1.0.0"
+                }
+              }
+            ]
+          },
+          "scopeSpans": [
+            {
+              "scope": {
+                "name": "@argos/browser/agents"
+              },
+              "spans": [
+                {
+                  "traceId": "454c535a61686f767d848b9299a0a7ae",
+                  "spanId": "646b727980878e95",
+                  "name": "invoke_agent tasky",
+                  "kind": 1,
+                  "startTimeUnixNano": "1798804800000000000",
+                  "endTimeUnixNano": "1798804800000000000",
+                  "attributes": [
+                    {
+                      "key": "argos.user_id",
+                      "value": {
+                        "stringValue": "user-7"
+                      }
+                    },
+                    {
+                      "key": "argos.account_id",
+                      "value": {
+                        "stringValue": "acme"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "invoke_agent"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.agent.name",
+                      "value": {
+                        "stringValue": "tasky"
+                      }
+                    },
+                    {
+                      "key": "argos.run.outcome",
+                      "value": {
+                        "stringValue": "completed"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.input.messages",
+                      "value": {
+                        "stringValue": "\"hola\""
+                      }
+                    },
+                    {
+                      "key": "gen_ai.output.messages",
+                      "value": {
+                        "stringValue": "\"listo\""
+                      }
+                    }
+                  ],
+                  "status": {
+                    "code": 1
+                  }
+                },
+                {
+                  "traceId": "454c535a61686f767d848b9299a0a7ae",
+                  "spanId": "838a91989fa6adb4",
+                  "parentSpanId": "646b727980878e95",
+                  "name": "chat claude-sonnet-5-6",
+                  "kind": 3,
+                  "startTimeUnixNano": "1798804800000000000",
+                  "endTimeUnixNano": "1798804800000000000",
+                  "attributes": [
+                    {
+                      "key": "argos.user_id",
+                      "value": {
+                        "stringValue": "user-7"
+                      }
+                    },
+                    {
+                      "key": "argos.account_id",
+                      "value": {
+                        "stringValue": "acme"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "chat"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.provider.name",
+                      "value": {
+                        "stringValue": "anthropic"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.request.model",
+                      "value": {
+                        "stringValue": "claude-sonnet-5-6"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.input_tokens",
+                      "value": {
+                        "intValue": "1200"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.output_tokens",
+                      "value": {
+                        "intValue": "80"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.cache_read.input_tokens",
+                      "value": {
+                        "intValue": "1000"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.usage.cost",
+                      "value": {
+                        "doubleValue": 0.0042
+                      }
+                    }
+                  ],
+                  "status": {
+                    "code": 0
+                  }
+                },
+                {
+                  "traceId": "454c535a61686f767d848b9299a0a7ae",
+                  "spanId": "a2a9b0b7bec5ccd3",
+                  "parentSpanId": "646b727980878e95",
+                  "name": "execute_tool search",
+                  "kind": 1,
+                  "startTimeUnixNano": "1798804800000000000",
+                  "endTimeUnixNano": "1798804800000000000",
+                  "attributes": [
+                    {
+                      "key": "argos.user_id",
+                      "value": {
+                        "stringValue": "user-7"
+                      }
+                    },
+                    {
+                      "key": "argos.account_id",
+                      "value": {
+                        "stringValue": "acme"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "execute_tool"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.name",
+                      "value": {
+                        "stringValue": "search"
+                      }
+                    },
+                    {
+                      "key": "error.type",
+                      "value": {
+                        "stringValue": "Error"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.tool.call.arguments",
+                      "value": {
+                        "stringValue": "{\"q\":\"canchas\"}"
+                      }
+                    }
+                  ],
+                  "status": {
+                    "code": 2,
+                    "message": "timeout"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

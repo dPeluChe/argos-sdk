@@ -22,6 +22,8 @@ function cut(text: string, most: number): string {
   return kept;
 }
 
+export const idFits = (id: string): boolean => byteLength(id) <= MAX_ID_BYTES;
+
 /**
  * Makes an event one ingest takes. A name, a release and an environment are cut; an id is left
  * out, since half of one may be somebody else's. Returns the ids it left out.
@@ -34,7 +36,7 @@ export function fit(event: ArgosEvent): string[] {
   const out: string[] = [];
   for (const field of ['user_id', 'account_id'] as const) {
     const value = event[field];
-    if (typeof value !== 'string' || byteLength(value) <= MAX_ID_BYTES) continue;
+    if (typeof value !== 'string' || idFits(value)) continue;
     // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- one of two known names
     delete event[field];
     out.push(field);
