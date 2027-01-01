@@ -72,6 +72,8 @@ export function compareVersions(left: string, right: string): number {
   return 0;
 }
 
+const VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[\da-z.-]{1,40})?$/i;
+
 /** For the developer: a production page in a visitor's browser stays quiet. See README. */
 export function updateNotice(
   installed: string,
@@ -79,7 +81,9 @@ export function updateNotice(
   audience: { debug: boolean; environment: string; runtime: 'browser' | 'node' },
 ): string | null {
   const latest = (answer as { latest_sdk?: unknown } | null)?.latest_sdk;
-  if (typeof latest !== 'string' || compareVersions(installed, latest) >= 0) return null;
+  // It goes into a command somebody may paste.
+  if (typeof latest !== 'string' || !VERSION.test(latest)) return null;
+  if (compareVersions(installed, latest) >= 0) return null;
   const local = /^(localhost|127\.0\.0\.1|\[::1\])$|\.(local|localhost|test)$/.test(
     (globalThis.location as Location | undefined)?.hostname ?? '',
   );

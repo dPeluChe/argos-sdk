@@ -27,6 +27,7 @@ export const OPTIONS: Record<keyof InitOptions, Option | null> = {
   maxBatchSize: null,
   maxBufferSize: null,
   autoPageviews: null,
+  pageTitle: null,
   webVitals: null,
   engagement: null,
   debug: null,

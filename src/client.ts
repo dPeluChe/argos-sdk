@@ -11,7 +11,7 @@ import { DeprecationCollector } from './deprecations.js';
 import { sendHeartbeat } from './heartbeat.js';
 import { logger, type Log } from './debug.js';
 import { Outbox } from './outbox.js';
-import { maskParams, withoutSecrets } from './secrets.js';
+import { maskParams, withoutSecrets, withoutSecretsInText } from './secrets.js';
 import { Identity } from './session.js';
 import { createStore, type KeyValueStore } from './storage.js';
 import { baggage, newTrace, traceparent, type TraceHeaders } from './trace.js';
@@ -39,6 +39,7 @@ export class ArgosClient {
   private readonly log: Log | undefined;
   private readonly local: KeyValueStore;
   private readonly heartbeat: boolean;
+  private readonly sendTitle: boolean;
   private readonly trackVisitor: boolean;
 
   constructor(options: InitOptions) {
@@ -95,6 +96,7 @@ export class ArgosClient {
       });
     }
 
+    this.sendTitle = options.pageTitle !== false;
     if (options.autoPageviews) {
       this.pageviews = new PageviewTracker(
         (props) => {
@@ -225,11 +227,15 @@ export class ArgosClient {
       { ...this.pageviewProps(props), pageview_id: id },
       sessionId,
     );
-    // Routers set the title just after pushState; the event is still buffered.
-    queueMicrotask(() => {
+    const stampTitle = (): void => {
       const title = (globalThis.document as Document | undefined)?.title;
-      if (event?.props && title) event.props.title = title;
-    });
+      if (event?.props && title) event.props.title = withoutSecretsInText(title);
+    };
+    if (this.sendTitle) {
+      stampTitle();
+      // Routers set the title just after pushState; the event is still buffered.
+      queueMicrotask(stampTitle);
+    }
     if (this.engagement) {
       this.page = { id, path: props.path as string, sessionId };
       this.engagement.start();

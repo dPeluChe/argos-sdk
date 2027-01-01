@@ -105,10 +105,15 @@ export interface InitOptions {
   flushIntervalMs?: number;
   /** Defaults to 50. */
   maxBatchSize?: number;
-  /** Defaults to 1000. Oldest events are dropped past this. */
+  /** Defaults to 1000, and to 100000 in `initServer`. Oldest events are dropped past this. */
   maxBufferSize?: number;
   /** Emit a `pageview` on load and on SPA navigation. Off by default. */
   autoPageviews?: boolean | AutoPageviewOptions;
+  /**
+   * Send `document.title` with every pageview, automatic or not. On by default;
+   * turn it off when titles name people or private things.
+   */
+  pageTitle?: boolean;
   /**
    * URL parameters of this app whose value is private (`folio`, `rfc`). They go
    * out as `[Filtered]`, like `token` or `password` always do, in pages, referrers

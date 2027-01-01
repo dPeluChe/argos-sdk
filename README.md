@@ -365,9 +365,15 @@ export async function POST(request: Request) {
 
 `flush()` resolves `true` when everything collected so far was delivered, also
 what another `flush()` was sending, and takes about a minute at most. When Argos
-is busy or out of reach it resolves `false` and keeps up to 10,000 events for the
+is busy or out of reach it resolves `false` and keeps the events for the
 next `flush()`, so an order is not lost to a short outage; a process that ends
-before then loses them. It never rejects.
+before then loses them. It never rejects. At most 100,000 events wait for a `flush()`
+(`maxBufferSize`): past that the oldest go, that `flush()` resolves `false`, `argos.dropped` counts them, and the next
+event carries the count as `argos.dropped_events`.
+
+The visit comes from headers that anybody can write, like any analytics a browser
+sends. A malformed id is ignored, but a caller who knows somebody's session id can
+file events under it. Use the visit for analytics, never to decide who the user is.
 
 `initServer` takes `debug: true` too, and then logs each request's visit (or
 why there was none), each flush's result and the startup heartbeat's.
@@ -615,27 +621,28 @@ The wire contract is in [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md#agent-teleme
 
 ### init options
 
-| Option            | Default      | Notes                                                        |
-| ----------------- | ------------ | ------------------------------------------------------------ |
-| `dsn`             | —            | Required unless `projectId` + `publicKey` + `host` are given |
-| `environment`     | `production` |                                                              |
-| `release`         | —            | `<app>@<version or sha>`, e.g. `web@1.4.0`; see Quick start  |
-| `flushIntervalMs` | `5000`       |                                                              |
-| `maxBatchSize`    | `50`         | Also the trigger for an immediate flush                      |
-| `maxBufferSize`   | `1000`       | Past this the oldest events are dropped and counted          |
-| `autoPageviews`   | `false`      | `true` or an object of options — see below                   |
-| `secretParams`    | `[]`         | URL parameters whose value is private — see below            |
-| `webVitals`       | `true`       | One `web_vital` event per metric, on page hide               |
-| `engagement`      | `true`       | `page_engagement` events: engaged time per page — see below  |
-| `autoClicks`      | `false`      | Track elements marked `data-argos-event` — see below         |
-| `autoOutbound`    | `false`      | `outbound_click` on links to another host — see below        |
-| `autoDownloads`   | `false`      | `true` or a list of extensions: `file_download` — see below  |
-| `autoFrustration` | `false`      | `rage_click` and `dead_click` — see below                    |
-| `deprecations`    | `false`      | Report warnings about APIs on their way out — see below      |
-| `requireConsent`  | `false`      | See "Consent" above                                          |
-| `debug`           | `false`      | Log what the SDK does to the console — see below             |
-| `heartbeat`       | `true`       | One startup heartbeat — see "Startup heartbeat"              |
-| `trackVisitor`    | `true`       | `visitor_id` on pageviews — see "Returning visitors"         |
+| Option            | Default      | Notes                                                                    |
+| ----------------- | ------------ | ------------------------------------------------------------------------ |
+| `dsn`             | —            | Required unless `projectId` + `publicKey` + `host` are given             |
+| `environment`     | `production` |                                                                          |
+| `release`         | —            | `<app>@<version or sha>`, e.g. `web@1.4.0`; see Quick start              |
+| `flushIntervalMs` | `5000`       |                                                                          |
+| `maxBatchSize`    | `50`         | Also the trigger for an immediate flush                                  |
+| `maxBufferSize`   | `1000`       | Past this the oldest events are dropped and counted                      |
+| `autoPageviews`   | `false`      | `true` or an object of options — see below                               |
+| `pageTitle`       | `true`       | Send `document.title`; `false` when titles name people or private things |
+| `secretParams`    | `[]`         | URL parameters whose value is private — see below                        |
+| `webVitals`       | `true`       | One `web_vital` event per metric, on page hide                           |
+| `engagement`      | `true`       | `page_engagement` events: engaged time per page — see below              |
+| `autoClicks`      | `false`      | Track elements marked `data-argos-event` — see below                     |
+| `autoOutbound`    | `false`      | `outbound_click` on links to another host — see below                    |
+| `autoDownloads`   | `false`      | `true` or a list of extensions: `file_download` — see below              |
+| `autoFrustration` | `false`      | `rage_click` and `dead_click` — see below                                |
+| `deprecations`    | `false`      | Report warnings about APIs on their way out — see below                  |
+| `requireConsent`  | `false`      | See "Consent" above                                                      |
+| `debug`           | `false`      | Log what the SDK does to the console — see below                         |
+| `heartbeat`       | `true`       | One startup heartbeat — see "Startup heartbeat"                          |
+| `trackVisitor`    | `true`       | `visitor_id` on pageviews — see "Returning visitors"                     |
 
 ### Debug mode
 
@@ -717,7 +724,7 @@ you name (`ref`) is left out of the attribution. With `autoPageviews` two folios
 are still two pageviews, under one path.
 
 Not covered: the text of an error message or of a `deprecation`, the `extra` and
-`contexts` of an error, the page title, what you pass to `track()`, a value in the
+`contexts` of an error, a page title that is not a link (see `pageTitle`), what you pass to `track()`, a value in the
 path itself (`/orders/A-91`), traces, and errors captured before `init()`, which
 only lose the names Argos knows.
 

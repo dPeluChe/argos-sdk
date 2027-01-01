@@ -522,7 +522,7 @@ interaction" is not an interaction of 0 ms.
 
 `@argos/browser/agents` posts OTLP/JSON to `{baseUrl}/api/{projectId}/v1/traces`
 with the same `X-Argos-Key` as the events endpoint, through `deliver`. The server
-side is `argos-workers/internal/otlp` and its `docs/AGENTS.md`; this is what the
+side is `internal/otlp` in argos-workers, described in the agents guide of that repo; this is what the
 SDK promises it.
 
 - **One trace per turn**, never the visit's trace. The worker reads a run's

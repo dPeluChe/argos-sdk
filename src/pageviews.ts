@@ -218,7 +218,6 @@ export class PageviewTracker {
 
     const document = globalThis.document as Document | undefined;
     const props: Props = { path: withoutSecrets(key) };
-    if (document?.title) props.title = document.title;
     // `document.referrer` never changes on SPA navigation, and a same-site one
     // is a new tab of this app, not a source.
     if (previous === undefined) {

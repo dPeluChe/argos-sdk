@@ -8,7 +8,7 @@ const HEADERS = {
     'argos.session_id=0192f3a7-1c2e-7c31-9a1e-6f0b8c2d4e5a,argos.anon_id=3f2504e0-4f89-11d3-9a0c-0305e82c3301',
 };
 
-let sent: { event_id: string; name: string }[][];
+let sent: { event_id: string; name: string; props?: unknown }[][];
 let answers: (() => Promise<Response>)[];
 
 const answer =
@@ -117,15 +117,29 @@ describe('a flush ingest could not take', () => {
     expect(new Set(sent.flat().map((event) => event.name)).size).toBe(5_001);
   });
 
-  it('keeps the newest ten thousand while ingest is away', async () => {
+  it('keeps everything up to its limit while ingest is away', async () => {
     answers = [answer(429, { 'Retry-After': '3600' })];
-    const argos = server(...Array.from({ length: 10_200 }, (_, i) => `event_${String(i)}`));
+    const argos = initServer({ dsn: DSN, heartbeat: false, maxBufferSize: 15_000 });
+    for (let i = 0; i < 15_000; i++) argos.visit(HEADERS)?.track(`event_${String(i)}`);
 
     expect(await argos.flush()).toBe(false);
+    argos.visit(HEADERS)?.track('one_more');
+    expect(argos.dropped).toBe(1);
     await vi.advanceTimersByTimeAsync(3_600_000);
-    expect(await argos.flush()).toBe(true);
+    // It says that one was dropped since the last flush, though it sent the rest.
+    expect(await argos.flush()).toBe(false);
     expect(sent[1]).toHaveLength(1_000);
-    expect(names(1)[0]).toBe('event_200');
+    expect(sent.slice(1).flat()).toHaveLength(15_000);
+  });
+
+  it('holds a bounded number of events when nobody flushes, and says what it dropped', async () => {
+    const argos = initServer({ dsn: DSN, heartbeat: false, maxBufferSize: 3 });
+    for (let i = 0; i < 5; i++) argos.visit(HEADERS)?.track(`event_${String(i)}`);
+    expect(argos.dropped).toBe(2);
+    expect(await argos.flush()).toBe(false);
+    expect(await argos.flush()).toBe(true);
+    expect(names(0)).toEqual(['event_2', 'event_3', 'event_4']);
+    expect(sent[0]?.at(-1)?.props).toEqual({ 'argos.dropped_events': 2 });
   });
 
   it('splits what one request cannot carry', async () => {
