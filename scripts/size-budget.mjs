@@ -40,10 +40,12 @@ import { dirname, resolve } from 'node:path';
 // The URLs of an error masked before it leaves, and the app's own private parameters: +2.4 KB raw / +0.8 KB gzip.
 // Opt-in rage and dead clicks (watches the page for an answer): +5.2 KB raw / +1.4 KB gzip.
 // Withdrawn consent: ids and unsent events erased, other tabs obeyed: +3.1 KB raw / +0.8 KB gzip.
+// Texts cut by bytes, the pause ingest asks for, refused events not kept: +1.8 KB raw / +0.5 KB gzip,
+// so a refused event is not sent again on every visit for a week.
 // Limits are the measured size plus about 2%.
 const BUDGETS = [
-  { entry: 'dist/index.js', maxRawBytes: 76_700, maxGzipBytes: 23_450 },
-  { entry: 'dist/index.cjs', maxRawBytes: 77_000, maxGzipBytes: 22_750 },
+  { entry: 'dist/index.js', maxRawBytes: 78_600, maxGzipBytes: 24_000 },
+  { entry: 'dist/index.cjs', maxRawBytes: 78_900, maxGzipBytes: 23_300 },
 ];
 
 const IMPORT = /from\s*['"](\.[^'"]+)['"]/g;
