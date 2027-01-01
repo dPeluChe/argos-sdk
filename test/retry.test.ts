@@ -57,8 +57,13 @@ describe('planRetry', () => {
     expect(planRetry({ status: 429, retryAfter: null }, 0, noJitter).delayMs).toBe(500);
   });
 
-  it('ignores Retry-After on a 5xx, where it is not part of the contract', () => {
-    expect(planRetry({ status: 503, retryAfter: '600' }, 0, noJitter).delayMs).toBe(500);
+  it('honors Retry-After on a 503, which ingest sends when its queue is full', () => {
+    expect(planRetry({ status: 503, retryAfter: '10' }, 0, noJitter).delayMs).toBe(10_000);
+    expect(planRetry({ status: 502, retryAfter: '10' }, 0, noJitter).delayMs).toBe(500);
+  });
+
+  it('backs off at least as much as without the header', () => {
+    expect(planRetry({ status: 503, retryAfter: '0' }, 3, noJitter).delayMs).toBe(4000);
   });
 });
 
@@ -95,6 +100,20 @@ describe('deliver', () => {
     vi.stubGlobal('fetch', fetchMock);
     await expect(deliver(URL_, 'key', '{}')).resolves.toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits as long as it is asked when the caller has nowhere to keep the payload', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(ok(429, { 'Retry-After': '120' }))
+      .mockResolvedValueOnce(ok(202));
+    vi.stubGlobal('fetch', fetchMock);
+    const sent = deliver(URL_, 'key', '{}');
+    await vi.advanceTimersByTimeAsync(119_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(sent).resolves.toBe(true);
   });
 
   it('retries a 503 and reports success once it clears', async () => {

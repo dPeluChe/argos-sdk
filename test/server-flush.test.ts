@@ -93,9 +93,33 @@ describe('a flush ingest could not take', () => {
     expect(sent).toHaveLength(2);
   });
 
-  it('keeps the newest thousand while ingest is away', async () => {
+  it('is as silent after a 503 that says how long', async () => {
+    answers = [answer(503, { 'Retry-After': '120' })];
+    const argos = server('order_1');
+    expect(await argos.flush()).toBe(false);
+    expect(await argos.flush()).toBe(false);
+    expect(sent).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(await argos.flush()).toBe(true);
+    expect(names(1)).toEqual(['order_1']);
+  });
+
+  it('keeps what another flush collected while ingest asks for a moment', async () => {
+    answers = [answer(503, { 'Retry-After': '2' })];
+    const argos = server('first');
+    const first = argos.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    for (let i = 0; i < 5_000; i++) argos.visit(HEADERS)?.track(`event_${String(i)}`);
+    const second = argos.flush();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect([await first, await second]).toEqual([true, false]);
+    expect(await argos.flush()).toBe(true);
+    expect(new Set(sent.flat().map((event) => event.name)).size).toBe(5_001);
+  });
+
+  it('keeps the newest ten thousand while ingest is away', async () => {
     answers = [answer(429, { 'Retry-After': '3600' })];
-    const argos = server(...Array.from({ length: 1_200 }, (_, i) => `event_${String(i)}`));
+    const argos = server(...Array.from({ length: 10_200 }, (_, i) => `event_${String(i)}`));
 
     expect(await argos.flush()).toBe(false);
     await vi.advanceTimersByTimeAsync(3_600_000);

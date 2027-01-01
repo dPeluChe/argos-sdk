@@ -209,6 +209,81 @@ describe('large batches', () => {
     expect(kept).toEqual([]);
   });
 
+  it.each([400, 401, 403])('does not keep for the next visit what got a %i', async (status) => {
+    fetchMock.mockResolvedValue(new Response(null, { status }));
+    const kept: ArgosEvent[] = [];
+    const transport = new Transport(config({ outbox: outbox(kept) }));
+    transport.enqueue(event());
+    transport.enqueue(event());
+    await transport.flush();
+    expect(kept).toEqual([]);
+    expect(transport.dropped).toBe(2);
+    expect(transport.pending).toBe(0);
+  });
+
+  it('keeps what got a 404, which a proxy answers while ingest restarts', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 404 }));
+    const kept: ArgosEvent[] = [];
+    const transport = new Transport(config({ outbox: outbox(kept) }));
+    transport.enqueue(event());
+    await transport.flush();
+    expect(kept).toHaveLength(1);
+    expect(transport.dropped).toBe(0);
+  });
+
+  it('is silent for as long as ingest asks, and loses nothing meanwhile', async () => {
+    vi.useFakeTimers();
+    const beacon = vi.fn().mockReturnValue(true);
+    vi.stubGlobal('navigator', { sendBeacon: beacon });
+    fetchMock.mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { 'Retry-After': '300' } }),
+    );
+    const kept: ArgosEvent[] = [];
+    const transport = new Transport(config({ outbox: outbox(kept) }));
+    const [first, second, third] = [event(), event(), event()];
+    transport.enqueue(first);
+    await transport.flush();
+    expect(kept.map((e) => e.event_id)).toEqual([first.event_id]);
+
+    transport.enqueue(second);
+    await transport.flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    transport.flushOnUnload();
+    expect(beacon).not.toHaveBeenCalled();
+    expect(kept.map((e) => e.event_id)).toEqual([first.event_id, second.event_id]);
+
+    vi.setSystemTime(Date.now() + 300_000);
+    transport.enqueue(third);
+    await transport.flush();
+    expect(sent().at(-1)?.event_id).toBe(third.event_id);
+  });
+
+  it('writes down what is left when it is closed while ingest asks for silence', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { 'Retry-After': '300' } }),
+    );
+    const kept: ArgosEvent[] = [];
+    const transport = new Transport(config({ outbox: outbox(kept) }));
+    transport.start();
+    transport.enqueue(event());
+    await transport.flush();
+    const late = event();
+    transport.enqueue(late);
+    transport.stop();
+    await transport.flush();
+    expect(kept.at(-1)?.event_id).toBe(late.event_id);
+    expect(transport.pending).toBe(0);
+  });
+
+  it('says in debug what a 202 refused', async () => {
+    fetchMock.mockResolvedValue(new Response('{"accepted":1,"rejected":2}', { status: 202 }));
+    const log = vi.fn();
+    const transport = new Transport(config({ log }));
+    transport.enqueue(event());
+    await transport.flush();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('ingest 202 but refused 2'));
+  });
+
   it('leaves out an event that is not JSON, now and when the page goes', async () => {
     const circular: Record<string, unknown> = {};
     circular['self'] = circular;

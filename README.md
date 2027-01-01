@@ -365,7 +365,7 @@ export async function POST(request: Request) {
 
 `flush()` resolves `true` when everything collected so far was delivered, also
 what another `flush()` was sending, and takes about a minute at most. When Argos
-is busy or out of reach it resolves `false` and keeps up to 1000 events for the
+is busy or out of reach it resolves `false` and keeps up to 10,000 events for the
 next `flush()`, so an order is not lost to a short outage; a process that ends
 before then loses them. It never rejects.
 
@@ -1755,7 +1755,7 @@ of the project that sends that release; it adds how to store them for one app.
   and `pagehide`. The unload path uses `navigator.sendBeacon`.
 - **`identify` is idempotent** — calling it again with the id already set
   sends nothing, so it is safe to call on every page load.
-- **Retries** — network errors and 5xx back off exponentially; 429 honours
+- **Retries** — network errors and 5xx back off exponentially; 429 and 503 honour
   `Retry-After`. Every other 4xx is a permanent client bug and is never
   retried.
 

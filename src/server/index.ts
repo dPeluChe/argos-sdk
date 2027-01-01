@@ -1,5 +1,6 @@
 import { logger, type Log } from '../debug.js';
 import { resolveEndpoint, eventsUrl, type Endpoint } from '../dsn.js';
+import { fit } from '../limits.js';
 import { newSpanId, uuidv4 } from '../ids.js';
 import { sendHeartbeat } from '../heartbeat.js';
 import { deliver } from '../transport.js';
@@ -62,7 +63,7 @@ const BATCH_EVENTS = 1_000;
 const BATCH_BYTES = 900_000;
 
 /** Kept for the next flush when ingest is out of reach; the oldest go first. */
-const KEPT_EVENTS = 1_000;
+const KEPT_EVENTS = 10_000;
 
 /** How many events from the start fit one request; one over the budget goes alone. */
 function fitting(events: ArgosEvent[]): number {
@@ -282,6 +283,8 @@ export class ArgosServer {
       this.log?.(`drop ${event.name}: its props are not JSON`);
       return;
     }
+    const left = fit(event);
+    if (left.length > 0) this.log?.(`${left.join(', ')} over 200 bytes: left out`);
     this.log?.(`queue ${event.kind} ${event.name}`);
     this.pending.push(event);
   }
@@ -291,7 +294,7 @@ export class ArgosServer {
    * this is explicit: call it before the response, or on an interval, or at
    * the end of a job. Returns whether everything collected so far was
    * delivered, also what another flush is still sending. What could not be
-   * delivered because ingest was busy or out of reach is kept, up to 1000
+   * delivered because ingest was busy or out of reach is kept, up to 10,000
    * events, and goes with the next `flush()`; what ingest refused is dropped.
    */
   async flush(): Promise<boolean> {
@@ -333,11 +336,11 @@ export class ArgosServer {
         this.log,
         {
           requestTimeoutMs: REQUEST_TIMEOUT_MS,
-          onRetry: (delayMs, { status }) => {
+          onRetry: (delayMs, { status, retryAfter }) => {
             busy = true;
             const next = Date.now() + delayMs;
             // Every flush respects it, not only the one that was told.
-            if (status === 429) this.busyUntil = next;
+            if (status === 429 || retryAfter) this.busyUntil = next;
             return next <= giveUpAt;
           },
         },
