@@ -102,11 +102,18 @@ describe('deliver', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('gives up instead of sleeping through a wait over a minute', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(ok(429, { 'Retry-After': '61' }));
+  it('waits as long as it is asked when the caller has nowhere to keep the payload', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(ok(429, { 'Retry-After': '120' }))
+      .mockResolvedValueOnce(ok(202));
     vi.stubGlobal('fetch', fetchMock);
-    await expect(deliver(URL_, 'key', '{}')).resolves.toBe(false);
+    const sent = deliver(URL_, 'key', '{}');
+    await vi.advanceTimersByTimeAsync(119_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(sent).resolves.toBe(true);
   });
 
   it('retries a 503 and reports success once it clears', async () => {
