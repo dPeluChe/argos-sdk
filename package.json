@@ -52,6 +52,7 @@
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.types.json",
     "test": "vitest run",
+    "contract": "UPDATE_CONTRACT=1 vitest run test/contract.test.ts",
     "build": "node scripts/clean-dist.mjs && tsup && node scripts/exports-check.mjs",
     "prepare": "npm run build",
     "check": "npm run lint && npm run typecheck && npm run test && npm run build && npm run size",

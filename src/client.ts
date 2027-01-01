@@ -10,6 +10,7 @@ import { Consent, type ConsentState } from './consent.js';
 import { DeprecationCollector } from './deprecations.js';
 import { sendHeartbeat } from './heartbeat.js';
 import { logger, type Log } from './debug.js';
+import { idFits } from './limits.js';
 import { Outbox } from './outbox.js';
 import { maskParams, withoutSecrets, withoutSecretsInText } from './secrets.js';
 import { Identity } from './session.js';
@@ -301,6 +302,10 @@ export class ArgosClient {
       return;
     }
     this.identity.setUserId(userId);
+    if (!idFits(userId)) {
+      this.log?.('identify: the id is over 200 bytes, so nothing is sent with it');
+      return;
+    }
     this.log?.(`identify ${userId}`);
     const payload: IdentifyPayload = { anon_id: this.identity.anonId(), user_id: userId };
     void deliver(
