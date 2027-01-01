@@ -62,9 +62,6 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const BATCH_EVENTS = 1_000;
 const BATCH_BYTES = 900_000;
 
-/** Kept for the next flush when ingest is out of reach; the oldest go first. */
-const KEPT_EVENTS = 10_000;
-
 /** What waits for a `flush()` at most, when `maxBufferSize` does not say. */
 const MAX_PENDING = 100_000;
 
@@ -314,8 +311,8 @@ export class ArgosServer {
    * this is explicit: call it before the response, or on an interval, or at
    * the end of a job. Returns whether everything collected so far was
    * delivered, also what another flush is still sending. What could not be
-   * delivered because ingest was busy or out of reach is kept, up to 10,000
-   * events, and goes with the next `flush()`; what ingest refused is dropped.
+   * delivered because ingest was busy or out of reach is kept, up to
+   * `maxBufferSize`, and goes with the next `flush()`; what ingest refused is dropped.
    */
   async flush(): Promise<boolean> {
     const giveUpAt = Date.now() + LONGEST_FLUSH_MS;
@@ -379,7 +376,7 @@ export class ArgosServer {
     const queue = [...events, ...this.pending].sort((a, b) =>
       a.event_time < b.event_time ? -1 : Number(a.event_time > b.event_time),
     );
-    const extra = Math.max(0, queue.length - Math.min(KEPT_EVENTS, this.maxPending));
+    const extra = Math.max(0, queue.length - this.maxPending);
     this.dropped += extra;
     if (extra > 0) this.log?.(`drop ${String(extra)} oldest: ingest has been out of reach`);
     this.pending = queue.slice(extra);
