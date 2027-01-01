@@ -66,7 +66,7 @@ const BATCH_BYTES = 900_000;
 const KEPT_EVENTS = 10_000;
 
 /** What waits for a `flush()` at most, when `maxBufferSize` does not say. */
-const MAX_PENDING = 10_000;
+const MAX_PENDING = 100_000;
 
 /** How many events from the start fit one request; one over the budget goes alone. */
 function fitting(events: ArgosEvent[]): number {
@@ -105,6 +105,7 @@ export class ArgosServer {
   /** Events given up on since the start: too many were waiting, or not JSON. */
   dropped = 0;
   private reported = 0;
+  private lost = false;
   private beatTimer?: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
   private ownsBeat = false;
@@ -299,6 +300,7 @@ export class ArgosServer {
       this.log?.(`drop oldest: ${String(this.pending.length)} wait for a flush()`);
       this.pending.shift();
       this.dropped += 1;
+      this.lost = true;
     }
     if (this.dropped > this.reported) {
       this.reported = this.dropped;
@@ -336,10 +338,10 @@ export class ArgosServer {
   }
 
   private async drain(giveUpAt: number): Promise<boolean> {
-    if (this.pending.length === 0) return true;
+    let all = !this.lost;
+    this.lost = false;
     const waiting = this.pending;
     this.pending = [];
-    let all = true;
     while (waiting.length > 0) {
       if (Date.now() < this.busyUntil || Date.now() >= giveUpAt) {
         this.keep(waiting);
@@ -377,7 +379,7 @@ export class ArgosServer {
     const queue = [...events, ...this.pending].sort((a, b) =>
       a.event_time < b.event_time ? -1 : Number(a.event_time > b.event_time),
     );
-    const extra = Math.max(0, queue.length - KEPT_EVENTS);
+    const extra = Math.max(0, queue.length - Math.min(KEPT_EVENTS, this.maxPending));
     this.dropped += extra;
     if (extra > 0) this.log?.(`drop ${String(extra)} oldest: ingest has been out of reach`);
     this.pending = queue.slice(extra);

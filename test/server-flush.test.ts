@@ -132,6 +132,7 @@ describe('a flush ingest could not take', () => {
     const argos = initServer({ dsn: DSN, heartbeat: false, maxBufferSize: 3 });
     for (let i = 0; i < 5; i++) argos.visit(HEADERS)?.track(`event_${String(i)}`);
     expect(argos.dropped).toBe(2);
+    expect(await argos.flush()).toBe(false);
     expect(await argos.flush()).toBe(true);
     expect(names(0)).toEqual(['event_2', 'event_3', 'event_4']);
     expect(sent[0]?.at(-1)?.props).toEqual({ 'argos.dropped_events': 2 });
