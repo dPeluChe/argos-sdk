@@ -6,8 +6,8 @@ import type { ArgosEvent, EventBatch } from './types.js';
 export const MAX_ATTEMPTS = 5;
 const BASE_DELAY_MS = 500;
 const MAX_DELAY_MS = 30_000;
-/** A longer wait than this is not slept through: whoever sends keeps the events for later. */
-export const MAX_WAIT_MS = 60_000;
+/** A longer wait than this is not slept through: the events go to the outbox. */
+const MAX_WAIT_MS = 60_000;
 const JSON_TYPE = 'application/json';
 // Browsers refuse a beacon or keepalive body over 64 KiB; a batch stays under it
 // with room for its envelope.
@@ -64,8 +64,7 @@ export interface Limits {
   requestTimeoutMs?: number;
   /** Asked before every attempt: false, and nothing more is sent. */
   allowed?: () => boolean;
-  /** Called when an attempt failed and another one is coming; `false` gives up instead.
-   *  Without it, a wait over `MAX_WAIT_MS` gives up. */
+  /** Called when an attempt failed and another one is coming; `false` gives up instead. */
   onRetry?: (delayMs: number, failed: Attempt) => unknown;
 }
 
@@ -187,10 +186,7 @@ async function send(
     if (arrived(result)) return result;
     const plan = planRetry(result, attempt);
     if (!plan.retry || stopped(limits)) return result;
-    const goOn = limits?.onRetry
-      ? limits.onRetry(plan.delayMs, result) !== false
-      : plan.delayMs <= MAX_WAIT_MS;
-    if (!goOn) return result;
+    if (limits?.onRetry?.(plan.delayMs, result) === false) return result;
     log?.(`retry ${String(attempt + 1)} in ${String(plan.delayMs)}ms`);
     await sleep(plan.delayMs, limits?.signal);
   }
@@ -351,6 +347,8 @@ export class Transport {
       this.save([...batch, ...this.buffer.splice(0, this.buffer.length)]);
       break;
     }
+    // Closed while ingest asked for silence: nobody will flush again.
+    if (!this.running && this.paused()) this.save(this.buffer.splice(0, this.buffer.length));
     if (this.buffer.length === 0 && this.timer !== undefined) {
       clearInterval(this.timer);
       this.timer = undefined;

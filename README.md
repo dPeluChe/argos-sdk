@@ -365,7 +365,7 @@ export async function POST(request: Request) {
 
 `flush()` resolves `true` when everything collected so far was delivered, also
 what another `flush()` was sending, and takes about a minute at most. When Argos
-is busy or out of reach it resolves `false` and keeps up to 1000 events for the
+is busy or out of reach it resolves `false` and keeps up to 10,000 events for the
 next `flush()`, so an order is not lost to a short outage; a process that ends
 before then loses them. It never rejects. At most 10,000 events wait for a `flush()`
 (`maxBufferSize`): past that the oldest go, `argos.dropped` counts them, and the next

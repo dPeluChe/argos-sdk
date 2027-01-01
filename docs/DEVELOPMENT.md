@@ -231,9 +231,10 @@ BigInt) is dropped and counted when it is recorded. Any other batch given up on 
 
 Delay is `min(500ms · 2^attempt, 30s)` with jitter over the lower half of the
 window, capped at 5 sends. A 429 or a 503 waits for its `Retry-After` when that is
-longer: seconds or an HTTP-date. Over 60 seconds nobody sleeps through it: the batch goes
-to the outbox, and until then the tab sends nothing, not even on unload, since a beacon
-never says it was refused.
+longer: seconds or an HTTP-date. Over 60 seconds the browser transport does not
+sleep through it: the batch goes to the outbox, and until then the tab sends nothing, not
+even on unload, since a beacon never says it was refused. `identify` and the agent spans
+have no outbox, so they wait it out.
 
 Texts are fitted to what ingest stores, in bytes of UTF-8 (`limits.ts`): a name, a
 release and an environment are cut, and a user or account id over 200 bytes is left out.

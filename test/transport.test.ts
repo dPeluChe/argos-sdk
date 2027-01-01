@@ -258,6 +258,23 @@ describe('large batches', () => {
     expect(sent().at(-1)?.event_id).toBe(third.event_id);
   });
 
+  it('writes down what is left when it is closed while ingest asks for silence', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { 'Retry-After': '300' } }),
+    );
+    const kept: ArgosEvent[] = [];
+    const transport = new Transport(config({ outbox: outbox(kept) }));
+    transport.start();
+    transport.enqueue(event());
+    await transport.flush();
+    const late = event();
+    transport.enqueue(late);
+    transport.stop();
+    await transport.flush();
+    expect(kept.at(-1)?.event_id).toBe(late.event_id);
+    expect(transport.pending).toBe(0);
+  });
+
   it('says in debug what a 202 refused', async () => {
     fetchMock.mockResolvedValue(new Response('{"accepted":1,"rejected":2}', { status: 202 }));
     const log = vi.fn();
