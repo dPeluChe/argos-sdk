@@ -93,6 +93,17 @@ describe('a flush ingest could not take', () => {
     expect(sent).toHaveLength(2);
   });
 
+  it('is as silent after a 503 that says how long', async () => {
+    answers = [answer(503, { 'Retry-After': '120' })];
+    const argos = server('order_1');
+    expect(await argos.flush()).toBe(false);
+    expect(await argos.flush()).toBe(false);
+    expect(sent).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(await argos.flush()).toBe(true);
+    expect(names(1)).toEqual(['order_1']);
+  });
+
   it('keeps the newest thousand while ingest is away', async () => {
     answers = [answer(429, { 'Retry-After': '3600' })];
     const argos = server(...Array.from({ length: 1_200 }, (_, i) => `event_${String(i)}`));

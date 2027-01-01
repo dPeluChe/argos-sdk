@@ -19,7 +19,6 @@ import { deliver, Transport } from './transport.js';
 import { VitalsCollector } from './vitals.js';
 import type { Correlation, ArgosEvent, IdentifyPayload, InitOptions, Props } from './types.js';
 
-const MAX_NAME_LENGTH = 200;
 const HEARTBEAT_KEY = 'argos.heartbeat';
 
 export class ArgosClient {
@@ -420,7 +419,7 @@ export class ArgosClient {
       event_id: uuidv4(),
       event_time: new Date().toISOString(),
       kind,
-      name: name.slice(0, MAX_NAME_LENGTH),
+      name,
       session_id: sessionId ?? this.identity.sessionId(),
       anon_id: this.identity.anonId(),
       trace_id: trace.traceId,

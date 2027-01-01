@@ -1,5 +1,6 @@
 import { logger, type Log } from '../debug.js';
 import { resolveEndpoint, eventsUrl, type Endpoint } from '../dsn.js';
+import { fit } from '../limits.js';
 import { newSpanId, uuidv4 } from '../ids.js';
 import { sendHeartbeat } from '../heartbeat.js';
 import { deliver } from '../transport.js';
@@ -282,6 +283,8 @@ export class ArgosServer {
       this.log?.(`drop ${event.name}: its props are not JSON`);
       return;
     }
+    const left = fit(event);
+    if (left.length > 0) this.log?.(`${left.join(', ')} over 200 bytes: left out`);
     this.log?.(`queue ${event.kind} ${event.name}`);
     this.pending.push(event);
   }
@@ -333,11 +336,11 @@ export class ArgosServer {
         this.log,
         {
           requestTimeoutMs: REQUEST_TIMEOUT_MS,
-          onRetry: (delayMs, { status }) => {
+          onRetry: (delayMs, { status, retryAfter }) => {
             busy = true;
             const next = Date.now() + delayMs;
             // Every flush respects it, not only the one that was told.
-            if (status === 429) this.busyUntil = next;
+            if (status === 429 || retryAfter) this.busyUntil = next;
             return next <= giveUpAt;
           },
         },

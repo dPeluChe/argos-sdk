@@ -1,10 +1,13 @@
 import type { Log } from './debug.js';
+import { byteLength, fit } from './limits.js';
 import type { Outbox } from './outbox.js';
 import type { ArgosEvent, EventBatch } from './types.js';
 
 export const MAX_ATTEMPTS = 5;
 const BASE_DELAY_MS = 500;
 const MAX_DELAY_MS = 30_000;
+/** A longer wait than this is not slept through: whoever sends keeps the events for later. */
+export const MAX_WAIT_MS = 60_000;
 const JSON_TYPE = 'application/json';
 // Browsers refuse a beacon or keepalive body over 64 KiB; a batch stays under it
 // with room for its envelope.
@@ -32,6 +35,10 @@ export function retryAfterMs(header: string | null | undefined, now = Date.now()
   return Number.isNaN(at) ? null : Math.max(0, at - now);
 }
 
+/** What ingest answers for good: a later visit would hear the same. A 404 is not one of
+ *  them, since the proxy in front sends it while ingest is being replaced. */
+const REFUSED: readonly (number | null)[] = [400, 401, 403, 413, 422];
+
 /**
  * Retry network errors, 429 and 5xx. Every other 4xx is a permanent client bug
  * — a bad key, a malformed body — and retrying it just loops forever.
@@ -43,9 +50,10 @@ export function planRetry(
 ): RetryPlan {
   const retryable = status === null || status === 429 || status >= 500;
   if (!retryable || attempt >= MAX_ATTEMPTS - 1) return { retry: false, delayMs: 0 };
-  const honored = status === 429 ? retryAfterMs(retryAfter) : null;
+  // Ingest sends one with a 503 too, when its queue is full.
+  const asked = status === 429 || status === 503 ? (retryAfterMs(retryAfter) ?? 0) : 0;
   const backoff = Math.min(BASE_DELAY_MS * 2 ** attempt, MAX_DELAY_MS);
-  return { retry: true, delayMs: honored ?? Math.round(backoff * (0.5 + rand() * 0.5)) };
+  return { retry: true, delayMs: Math.max(asked, Math.round(backoff * (0.5 + rand() * 0.5))) };
 }
 
 /** Opt-in; callers that pass none behave as before. */
@@ -56,7 +64,8 @@ export interface Limits {
   requestTimeoutMs?: number;
   /** Asked before every attempt: false, and nothing more is sent. */
   allowed?: () => boolean;
-  /** Called when an attempt failed and another one is coming; `false` gives up instead. */
+  /** Called when an attempt failed and another one is coming; `false` gives up instead.
+   *  Without it, a wait over `MAX_WAIT_MS` gives up. */
   onRetry?: (delayMs: number, failed: Attempt) => unknown;
 }
 
@@ -98,9 +107,7 @@ async function post(
     // body against the 64 KiB that all keepalive requests share.
     const text = await response.text().catch(() => '');
     const { status } = response;
-    log?.(
-      `ingest ${String(status)} ${status >= 400 && status < 500 ? text.slice(0, 300) : ''}`.trim(),
-    );
+    log?.(`ingest ${String(status)} ${complaint(status, text)}`.trim());
     const answer = read && response.ok ? parsed(text) : null;
     return { status, retryAfter: response.headers.get('Retry-After'), answer };
   } catch {
@@ -110,6 +117,15 @@ async function post(
     clearTimeout(timer);
     limits?.signal?.removeEventListener('abort', abort);
   }
+}
+
+/** Why ingest refused it, also the part of a batch that a 202 says it did. */
+function complaint(status: number, text: string): string {
+  if (status >= 400) return status < 500 ? text.slice(0, 300) : '';
+  const { rejected } = (parsed(text) ?? {}) as { rejected?: unknown };
+  return typeof rejected === 'number' && rejected > 0
+    ? `but refused ${String(rejected)}: the setup check of the project says why`
+    : '';
 }
 
 function parsed(text: string): unknown {
@@ -171,7 +187,10 @@ async function send(
     if (arrived(result)) return result;
     const plan = planRetry(result, attempt);
     if (!plan.retry || stopped(limits)) return result;
-    if (limits?.onRetry?.(plan.delayMs, result) === false) return result;
+    const goOn = limits?.onRetry
+      ? limits.onRetry(plan.delayMs, result) !== false
+      : plan.delayMs <= MAX_WAIT_MS;
+    if (!goOn) return result;
     log?.(`retry ${String(attempt + 1)} in ${String(plan.delayMs)}ms`);
     await sleep(plan.delayMs, limits?.signal);
   }
@@ -201,6 +220,8 @@ export class Transport {
   /** Cumulative, never reset: a broken endpoint should stay visible in the data. */
   dropped = 0;
   private reported = 0;
+  /** Ingest asked for silence until then. */
+  private pausedUntil = 0;
   /** How many times consent was withdrawn: what was collected before stays unsent after a new yes. */
   private refusals = 0;
 
@@ -234,6 +255,8 @@ export class Transport {
       this.config.log?.(`drop ${event.name}: its props are not JSON`);
       return;
     }
+    const left = fit(event);
+    if (left.length > 0) this.config.log?.(`${left.join(', ')} over 200 bytes: left out`);
     if (this.buffer.length >= this.config.maxBufferSize)
       this.config.log?.(`drop oldest: buffer full`);
     while (this.buffer.length >= this.config.maxBufferSize) {
@@ -287,7 +310,7 @@ export class Transport {
 
   private async drain(): Promise<void> {
     let alone = 0;
-    while (this.buffer.length > 0 && !this.refused()) {
+    while (this.buffer.length > 0 && !this.refused() && !this.paused()) {
       const permit = this.permit();
       const most = alone-- > 0 ? 1 : this.config.maxBatchSize;
       const batch = this.buffer.splice(0, fitting(this.buffer, 0, most));
@@ -295,24 +318,28 @@ export class Transport {
       log?.(`flush ${String(batch.length)} via fetch`);
       const last = await send(url, publicKey, () => encode(batch), log, false, {
         allowed: permit,
-        onRetry: () => {
+        onRetry: (delayMs) => {
           this.retrying ??= { batch, kept: false };
+          if (delayMs <= MAX_WAIT_MS) return true;
+          this.pausedUntil = Date.now() + delayMs;
+          log?.(`ingest asked to wait ${String(delayMs)}ms`);
+          return false;
         },
       });
       this.retrying = undefined;
       if (!permit()) continue;
       if (arrived(last)) continue;
-      if (last.status === 413 && batch.length > 1) {
+      if ((last.status === 413 || last.status === 400) && batch.length > 1) {
         // Only one of them may be the problem.
         this.buffer.unshift(...batch);
         alone = batch.length;
         continue;
       }
-      if (last.status === 413) {
-        // Too large for ingest today and on every later visit: kept, it would
-        // hold back everything behind it.
+      if (REFUSED.includes(last.status)) {
+        // Refused today and on every later visit: kept, it would hold back
+        // everything behind it.
         this.dropped += batch.length;
-        log?.(`drop ${String(batch.length)}: too large for ingest`);
+        log?.(`drop ${String(batch.length)}: ingest refused it (${String(last.status)})`);
         continue;
       }
       // `send` has already retried everything worth retrying. Keeping the
@@ -346,6 +373,11 @@ export class Transport {
       this.retrying.kept = true;
     }
     const all = this.buffer.splice(0, this.buffer.length);
+    if (this.paused()) {
+      // A beacon says it left and never that it was refused.
+      this.save(all);
+      return;
+    }
     const url = `${this.config.url}?argos_key=${encodeURIComponent(this.config.publicKey)}`;
     for (const batch of chunkForUnload(all, this.config.maxBatchSize)) {
       this.beaconOrKeepalive(url, batch);
@@ -381,6 +413,10 @@ export class Transport {
     this.config.outbox?.save(events);
   }
 
+  private paused(): boolean {
+    return Date.now() < this.pausedUntil;
+  }
+
   get pending(): number {
     return this.buffer.length;
   }
@@ -398,10 +434,6 @@ function encodable(event: ArgosEvent): boolean {
   } catch {
     return false;
   }
-}
-
-function byteLength(text: string): number {
-  return new TextEncoder().encode(text).length;
 }
 
 /** How many events from `start` fit one request; one over the budget goes alone. */

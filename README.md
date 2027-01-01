@@ -1755,7 +1755,7 @@ of the project that sends that release; it adds how to store them for one app.
   and `pagehide`. The unload path uses `navigator.sendBeacon`.
 - **`identify` is idempotent** — calling it again with the id already set
   sends nothing, so it is safe to call on every page load.
-- **Retries** — network errors and 5xx back off exponentially; 429 honours
+- **Retries** — network errors and 5xx back off exponentially; 429 and 503 honour
   `Retry-After`. Every other 4xx is a permanent client bug and is never
   retried.
 
