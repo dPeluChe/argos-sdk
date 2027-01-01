@@ -164,6 +164,20 @@ export const CHANGES: Record<string, Change[]> = {
       text: 'Sentry 11 streams requests: set the ids of the visit as attributes too, and traceLifecycle static if you use markProbe.',
     },
   ],
+  '0.20.2': [
+    {
+      half: 'browser',
+      text: 'The page title loses the secrets of a link in it; pageTitle: false sends none, for titles that name people.',
+    },
+    {
+      half: 'browser',
+      text: 'An id over 200 bytes in identify() or account() is left out, and the event is kept.',
+    },
+    {
+      half: 'server',
+      text: 'flush() keeps what it could not deliver for the next one and resolves false: call it again before the process ends.',
+    },
+  ],
 };
 
 export const RULES: Change[] = [
