@@ -179,6 +179,12 @@ export const CHANGES: Record<string, Change[]> = {
     },
   ],
   '0.20.3': [],
+  '0.20.4': [
+    {
+      half: 'browser',
+      text: 'A pause the server asks for lasts 15 minutes at most, and debug output never shows the id of a person.',
+    },
+  ],
 };
 
 export const RULES: Change[] = [
