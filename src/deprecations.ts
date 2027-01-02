@@ -160,8 +160,8 @@ export class DeprecationCollector {
             url: pageUrl(url),
           };
           if (body.id) props.feature = body.id;
-          const source = pageUrl(body.sourceFile ?? undefined);
-          if (body.sourceFile && source) props.source_file = source;
+          const source = body.sourceFile && pageUrl(body.sourceFile);
+          if (source) props.source_file = source;
           if (typeof body.lineNumber === 'number') props.line = body.lineNumber;
           const removal = removalDate(body.anticipatedRemoval);
           if (removal) props.anticipate_removal = removal;

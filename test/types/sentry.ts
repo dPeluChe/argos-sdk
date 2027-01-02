@@ -49,6 +49,8 @@ export const rejected = argosBeforeSend({ tags: 'release-1.0' });
 const argos = initServer({ dsn: 'https://a1b2c3@ingest.invalid/42', probes: ['/healthz'] });
 
 export const probes: SentryNode.NodeOptions = {
+  traceLifecycle: 'static',
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- markProbe hooks here until Sentry 12 removes it
   beforeSendTransaction: argos.markProbe,
   beforeSendLog: argos.markProbeLog,
 };

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { close, grantConsent, init, notFound, pageview, type InitOptions } from '../src/index.js';
-import type { ArgosEvent, EventBatch } from '../src/types.js';
+import type { EventBatch } from '../src/types.js';
 
 const DSN = 'https://a1b2c3@ingest.argos.dev/42';
 
@@ -11,7 +11,7 @@ function sent(): [string, unknown][] {
     const url = call[0] as string;
     if (!url.includes('/events/')) return [];
     const batch = JSON.parse((call[1] as RequestInit).body as string) as EventBatch;
-    return batch.events.map((event: ArgosEvent) => [event.name, event.props] as [string, unknown]);
+    return batch.events.map((event) => [event.name, event.props] as [string, unknown]);
   });
 }
 
