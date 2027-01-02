@@ -61,7 +61,7 @@
     "license:check": "node scripts/license-gate.mjs"
   },
   "devDependencies": {
-    "@eslint/js": "^9.17.0",
+    "@eslint/js": "^10.0.1",
     "@sentry/browser": "^11.0.0",
     "@sentry/node": "^11.0.0",
     "@types/node": "^22.10.2",
