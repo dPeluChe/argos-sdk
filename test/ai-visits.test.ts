@@ -34,7 +34,7 @@ async function sent(argos: ReturnType<typeof server>): Promise<EventBatch['event
 describe('visits of AI agents', () => {
   it('queues one with the path, who it says it is and the status, and no session', async () => {
     const argos = server();
-    const visit = request('https://app.test/pricing?plan=pro&token=abc#top', {
+    const visit = request('https://app.test/pricing?plan=pro&token=not-hex#top', {
       'user-agent': CHATGPT,
     });
 
@@ -49,7 +49,7 @@ describe('visits of AI agents', () => {
       props: { path: '/pricing', user_agent: CHATGPT, status: 200 },
     });
     expect(event).not.toHaveProperty('session_id');
-    expect(JSON.stringify(event)).not.toContain('abc');
+    expect(JSON.stringify(event)).not.toContain('not-hex');
   });
 
   it.each([
