@@ -16,6 +16,7 @@ Audit of 2026-10-22, read from code (no bundle or payload measured). Order is pr
 
 ## Open
 
+- [ ] **A dead click test that fails now and then.** `test/frustration.test.ts`, "is quiet when the page changes the document", failed once in four full runs: it saw a dead click where the page had answered. Find out whether the fake timers of the test outrun the `MutationObserver` or `src/frustration.ts` can really miss a change. (added: 2027-01-01)
 - [ ] **Files a page asks for and does not get.** `notFound()` reports a missing page, not a broken image, script, style or PDF inside one, and files of a CDN never reach a backend. Resource `error` events do not bubble: a capture listener on `window` sees them, without a status code. Decide how to group them (path without query), a cap per page and whether it is on by default. (added: 2026-12-27)
   - Related: argos-backend (`GET .../requests/not-found` and `.../analytics/not-found` answer the rest), argos-mcp (`argos_not_found`), argos-frontend (panel).
 - [ ] **Feature flags as a first-class event dimension.** The SDK captures the active flags and sends them with every event; nothing exists in code yet. (added: 2026-10-15)
