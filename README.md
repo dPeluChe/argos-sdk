@@ -664,7 +664,7 @@ enough to check an integration without opening the dashboard:
 It covers init, every event queued or dropped (and why), every flush and the
 transport it used, the ingest status (with the error body on a 4xx), retries,
 and the outbox. Calls made before `init` cannot be logged: there is no client
-yet to know `debug` was asked for. With `debug` off, nothing is written.
+yet to know `debug` was asked for. The id given to `identify` is never printed. With `debug` off, nothing is written.
 
 ### Automatic pageviews
 
@@ -1763,7 +1763,7 @@ of the project that sends that release; it adds how to store them for one app.
 - **`identify` is idempotent** — calling it again with the id already set
   sends nothing, so it is safe to call on every page load.
 - **Retries** — network errors and 5xx back off exponentially; 429 and 503 honour
-  `Retry-After`. Every other 4xx is a permanent client bug and is never
+  `Retry-After`, up to 15 minutes. Every other 4xx is a permanent client bug and is never
   retried.
 
 ## Development

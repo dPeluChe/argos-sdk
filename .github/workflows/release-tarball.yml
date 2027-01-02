@@ -47,7 +47,9 @@ jobs:
         run: npm run build
 
       - name: pack
-        run: npm pack
+        run: |
+          npm pack
+          tar -tzf "argos-browser-${VERSION}.tgz" | grep -qx package/LICENSE
 
       - name: upload to the release
         env:

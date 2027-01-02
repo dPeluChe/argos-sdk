@@ -211,6 +211,29 @@ describe('large batches', () => {
     expect(sent().at(-1)?.event_id).toBe(third.event_id);
   });
 
+  it('is silent for 15 minutes at most, and keeps the batch meanwhile', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { 'Retry-After': '86400' } }),
+    );
+    const kept: ArgosEvent[] = [];
+    const transport = new Transport(config({ outbox: outbox(kept) }));
+    const [first, second, third] = [event(), event(), event()];
+    transport.enqueue(first);
+    await transport.flush();
+    expect(kept.map((e) => e.event_id)).toEqual([first.event_id]);
+
+    transport.enqueue(second);
+    vi.setSystemTime(Date.now() + 15 * 60_000 - 1);
+    await transport.flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(kept.at(-1)?.event_id).toBe(second.event_id);
+    vi.setSystemTime(Date.now() + 1);
+    transport.enqueue(third);
+    await transport.flush();
+    expect(sent().at(-1)?.event_id).toBe(third.event_id);
+  });
+
   it('writes down what is left when it is closed while ingest asks for silence', async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(null, { status: 429, headers: { 'Retry-After': '300' } }),

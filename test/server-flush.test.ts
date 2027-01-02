@@ -125,7 +125,8 @@ describe('a flush ingest could not take', () => {
     expect(await argos.flush()).toBe(false);
     argos.visit(HEADERS)?.track('one_more');
     expect(argos.dropped).toBe(1);
-    await vi.advanceTimersByTimeAsync(3_600_000);
+    // The hour it asks for counts as 15 minutes.
+    await vi.advanceTimersByTimeAsync(900_000);
     // It says that one was dropped since the last flush, though it sent the rest.
     expect(await argos.flush()).toBe(false);
     expect(sent[1]).toHaveLength(1_000);

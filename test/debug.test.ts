@@ -82,6 +82,18 @@ describe('debug on', () => {
     expect(has('drop too_late: consent denied')).toBe(true);
   });
 
+  it('never prints who the person is', () => {
+    init({ dsn: DSN, debug: true, requireConsent: true });
+    identify('ana@example.com');
+    grantConsent();
+    identify('ana@example.com');
+    identify('ana@example.com');
+
+    expect(has('drop identify: consent pending')).toBe(true);
+    expect(has('identify: already set')).toBe(true);
+    expect(has('ana@example.com')).toBe(false);
+  });
+
   it('reports a flush, its transport and the ingest status', async () => {
     init({ dsn: DSN, debug: true });
     track('a');

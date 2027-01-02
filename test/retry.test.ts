@@ -174,8 +174,22 @@ describe('deliver', () => {
 
     await expect(deliver(URL_, 'key', '{}', undefined, { onRetry })).resolves.toBe(false);
 
-    expect(onRetry).toHaveBeenCalledWith(3_600_000, expect.objectContaining({ status: 429 }));
+    expect(onRetry).toHaveBeenCalledWith(900_000, expect.objectContaining({ status: 429 }));
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not believe a Retry-After of a day', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(ok(429, { 'Retry-After': '86400' }))
+      .mockResolvedValueOnce(ok(202));
+    vi.stubGlobal('fetch', fetchMock);
+    const sent = deliver(URL_, 'key', '{}');
+    await vi.advanceTimersByTimeAsync(899_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(sent).resolves.toBe(true);
   });
 
   it('builds the body again on each attempt, so a retry carries a fresh sent_at', async () => {
