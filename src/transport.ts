@@ -406,7 +406,7 @@ export class Transport {
       headers: { 'Content-Type': JSON_TYPE, 'X-Argos-Key': this.config.publicKey },
       body,
     }).catch(() => {
-      this.config.log?.('keepalive failed: the outbox has it');
+      this.config.log?.('keepalive failed');
     });
   }
 

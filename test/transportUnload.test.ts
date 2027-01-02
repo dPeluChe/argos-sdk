@@ -60,7 +60,7 @@ describe('the unload flush', () => {
     transport.enqueue(event());
     transport.flushOnUnload();
     await vi.waitFor(() => {
-      expect(log).toHaveBeenCalledWith('keepalive failed: the outbox has it');
+      expect(log).toHaveBeenCalledWith('keepalive failed');
     });
   });
 

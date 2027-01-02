@@ -7,6 +7,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A version taken over is usually found within days.
+    cooldown:
+      default-days: 7
     groups:
       npm:
         patterns: ['*']
