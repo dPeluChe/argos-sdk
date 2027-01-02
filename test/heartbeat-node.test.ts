@@ -18,5 +18,5 @@ it('reports @sentry/node 11 from the global carrier, without importing it', asyn
 
   const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
   expect(body.runtime).toBe('node');
-  expect(body.sentry).toEqual({ name: 'sentry.javascript.node', version: '11.0.0' });
+  expect(body.sentry).toEqual({ name: 'sentry.javascript.node', version: Sentry.SDK_VERSION });
 });

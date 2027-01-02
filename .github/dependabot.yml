@@ -10,7 +10,15 @@ updates:
     # A version taken over is usually found within days.
     cooldown:
       default-days: 7
+    # Their major follows the oldest Node this repo supports.
+    ignore:
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'vitest'
+        update-types: ['version-update:semver-major']
     groups:
+      eslint:
+        patterns: ['eslint', '@eslint/*', 'typescript-eslint']
       npm:
         patterns: ['*']
         update-types: [minor, patch]
