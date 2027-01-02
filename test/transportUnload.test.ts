@@ -52,6 +52,18 @@ describe('the unload flush', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('says in debug that the keepalive fetch failed, and throws nothing', async () => {
+    vi.stubGlobal('navigator', {});
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    const log = vi.fn();
+    const transport = new Transport(config({ log }));
+    transport.enqueue(event());
+    transport.flushOnUnload();
+    await vi.waitFor(() => {
+      expect(log).toHaveBeenCalledWith('keepalive failed: the outbox has it');
+    });
+  });
+
   it('sends the whole buffer in one beacon, not just one batch', () => {
     const sendBeacon = vi.fn().mockReturnValue(true);
     vi.stubGlobal('navigator', { sendBeacon });

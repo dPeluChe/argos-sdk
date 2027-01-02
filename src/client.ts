@@ -295,10 +295,10 @@ export class ArgosClient {
   }
 
   identify(userId: string): void {
-    if (!this.gate(`drop identify ${userId}`)) return;
+    if (!this.gate('drop identify')) return;
     // Apps identify on every page load; the alias only needs writing once per user.
     if (this.identity.userId() === userId) {
-      this.log?.(`identify ${userId}: already set`);
+      this.log?.('identify: already set');
       return;
     }
     this.identity.setUserId(userId);
@@ -306,7 +306,7 @@ export class ArgosClient {
       this.log?.('identify: the id is over 200 bytes, so nothing is sent with it');
       return;
     }
-    this.log?.(`identify ${userId}`);
+    this.log?.('identify');
     const payload: IdentifyPayload = { anon_id: this.identity.anonId(), user_id: userId };
     void deliver(
       identifyUrl(this.endpoint),

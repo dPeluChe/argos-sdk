@@ -8,6 +8,8 @@ const BASE_DELAY_MS = 500;
 const MAX_DELAY_MS = 30_000;
 /** A longer wait than this is not slept through: the events go to the outbox. */
 const MAX_WAIT_MS = 60_000;
+/** The most a Retry-After is believed: past it, a proxy is misconfigured. */
+const MAX_ASKED_MS = 15 * 60_000;
 const JSON_TYPE = 'application/json';
 // Browsers refuse a beacon or keepalive body over 64 KiB; a batch stays under it
 // with room for its envelope.
@@ -52,8 +54,9 @@ export function planRetry(
   if (!retryable || attempt >= MAX_ATTEMPTS - 1) return { retry: false, delayMs: 0 };
   // Ingest sends one with a 503 too, when its queue is full.
   const asked = status === 429 || status === 503 ? (retryAfterMs(retryAfter) ?? 0) : 0;
+  const wait = Math.min(asked, MAX_ASKED_MS);
   const backoff = Math.min(BASE_DELAY_MS * 2 ** attempt, MAX_DELAY_MS);
-  return { retry: true, delayMs: Math.max(asked, Math.round(backoff * (0.5 + rand() * 0.5))) };
+  return { retry: true, delayMs: Math.max(wait, Math.round(backoff * (0.5 + rand() * 0.5))) };
 }
 
 /** Opt-in; callers that pass none behave as before. */
@@ -402,7 +405,9 @@ export class Transport {
       keepalive: true,
       headers: { 'Content-Type': JSON_TYPE, 'X-Argos-Key': this.config.publicKey },
       body,
-    }).catch(() => undefined);
+    }).catch(() => {
+      this.config.log?.('keepalive failed: the outbox has it');
+    });
   }
 
   private save(events: ArgosEvent[]): void {
