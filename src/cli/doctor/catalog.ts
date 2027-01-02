@@ -178,6 +178,7 @@ export const CHANGES: Record<string, Change[]> = {
       text: 'flush() keeps what it could not deliver for the next one and resolves false: call it again before the process ends.',
     },
   ],
+  '0.20.3': [],
 };
 
 export const RULES: Change[] = [
