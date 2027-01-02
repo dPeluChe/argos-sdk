@@ -243,7 +243,7 @@ describe('Sentry detection', () => {
     expect(beats()).toHaveLength(1);
     expect(beats()[0].body.sentry).toEqual({
       name: 'sentry.javascript.browser',
-      version: '11.0.0',
+      version: Sentry.SDK_VERSION,
     });
     await Sentry.close();
   });
